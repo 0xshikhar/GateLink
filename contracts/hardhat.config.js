@@ -9,6 +9,8 @@ const PRIVATE_KEY = process.env.PRIVATE_KEY || "0x000000000000000000000000000000
 const ETHERSCAN_API_KEY = process.env.ETHERSCAN_API_KEY || "";
 const POLYGON_SCAN_API_KEY = process.env.POLYGON_SCAN_API_KEY || "";
 const ALCHEMY_API_KEY = process.env.ALCHEMY_API_KEY || "";
+const XLAYER_TESTNET_RPC_URL = process.env.XLAYER_TESTNET_RPC_URL || "";
+const XLAYER_MAINNET_RPC_URL = process.env.XLAYER_MAINNET_RPC_URL || "";
 
 module.exports = {
   solidity: {
@@ -43,6 +45,14 @@ module.exports = {
     },
     polygon: {
       url: `https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+      accounts: [PRIVATE_KEY]
+    },
+    xlayerTestnet: {
+      url: XLAYER_TESTNET_RPC_URL,
+      accounts: [PRIVATE_KEY]
+    },
+    xlayer: {
+      url: XLAYER_MAINNET_RPC_URL,
       accounts: [PRIVATE_KEY]
     },
     // Filecoin networks
