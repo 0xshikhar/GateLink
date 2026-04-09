@@ -3,78 +3,39 @@
 import * as React from 'react';
 import '@rainbow-me/rainbowkit/styles.css';
 
-import {
-    getDefaultConfig,
-    RainbowKitProvider,
-    connectorsForWallets,
-    getDefaultWallets,
-} from '@rainbow-me/rainbowkit';
-import {
-    argentWallet,
-    trustWallet,
-    ledgerWallet,
-} from '@rainbow-me/rainbowkit/wallets';
+import { getDefaultConfig, RainbowKitProvider } from '@rainbow-me/rainbowkit';
 import { WagmiProvider } from 'wagmi';
 import {
     QueryClientProvider,
     QueryClient,
 } from "@tanstack/react-query";
-import 'dotenv/config'
 
-import {
-    mainnet,
-    sepolia
-} from 'wagmi/chains';
-import { agentChain } from '@/lib/customChain';
+import { xLayer, xLayerTestnet } from '@/lib/customChain';
+import { env } from '@/env.mjs';
 
-// const projectId = process.env.WALLET_CONNECT_PROJECT_ID || '';
-const projectId = '9811958bd307518b364ff7178034c435';
+const projectId = env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || '9811958bd307518b364ff7178034c435';
 
 
 const config = getDefaultConfig({
-    appName: 'My RainbowKit App',
+    appName: 'Policy Gate',
     projectId: projectId,
-    chains: [mainnet, sepolia, agentChain],
+    chains: [xLayer, xLayerTestnet],
     ssr: true, // If your dApp uses server side rendering (SSR)
 });
 
-// const connectors = connectorsForWallets([
-//     ...wallets,
-//     {
-//         groupName: 'Other',
-//         wallets: [
-//             argentWallet({ projectId, chains }),
-//             trustWallet({ projectId, chains }),
-//             ledgerWallet({ projectId, chains }),
-//         ],
-//     },
-// ]);
-const { wallets } = getDefaultWallets({
-    appName: 'RainbowKit demo',
-    projectId,
-});
-
 const demoAppInfo = {
-    appName: 'My Wallet Demo',
+    appName: 'Policy Gate',
 };
 
 const queryClient = new QueryClient();
 
 export function Providers({ children }: { children: React.ReactNode }) {
-    const [mounted, setMounted] = React.useState(false);
-    React.useEffect(() => setMounted(true), []);
     return (
         <WagmiProvider config={config}>
             <QueryClientProvider client={queryClient}>
-                {mounted ? (
-                    <RainbowKitProvider appInfo={demoAppInfo}>
-                        {children}
-                    </RainbowKitProvider>
-                ) : (
-                    <div style={{ visibility: "hidden" }}>
-                        {children}
-                    </div>
-                )}
+                <RainbowKitProvider appInfo={demoAppInfo}>
+                    {children}
+                </RainbowKitProvider>
             </QueryClientProvider>
         </WagmiProvider>
     );
