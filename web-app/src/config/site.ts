@@ -3,11 +3,11 @@ import { SiteConfig } from "@/types"
 import { env } from "@/env.mjs"
 
 export const siteConfig: SiteConfig = {
-  name: "Agent Delegation Registry",
+  name: "Policy Gate",
   author: "X Layer Hackathon Team",
   description:
-    "Onchain permission management for AI agents. Define scoped, revocable permissions for your Agentic Wallet — swap limits, protocol allowlists, and time-bounded access.",
-  keywords: ["AI agents", "delegation", "X Layer", "Onchain OS", "permission management", "smart contracts"],
+    "A polished control surface for autonomous wallets. Define scoped, revocable permissions for AI agents on X Layer with a sharp, hackathon-ready interface.",
+  keywords: ["AI agents", "delegation", "X Layer", "Onchain OS", "permission management", "smart contracts", "RainbowKit", "Wagmi", "viem"],
   url: {
     base: env.NEXT_PUBLIC_APP_URL,
     author: "https://x.com/XLayerOfficial",
@@ -15,5 +15,5 @@ export const siteConfig: SiteConfig = {
   links: {
     github: "https://github.com/your-repo/agent-delegation-registry",
   },
-  ogImage: `${env.NEXT_PUBLIC_APP_URL}/og.jpg`,
+  ogImage: `${env.NEXT_PUBLIC_APP_URL}/og.svg`,
 }
