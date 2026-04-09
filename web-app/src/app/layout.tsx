@@ -1,17 +1,15 @@
-import "./globals.css"
+import "./globals.css";
 
-import type { Metadata, Viewport } from "next"
-import { Inter } from "next/font/google"
-import { siteConfig } from "@/config/site"
-import { cn } from "@/lib/utils"
-import { ThemeProvider } from "@/components/theme-provider"
-import { Providers } from "@/app/providers"
-import Navbar from "@/components/navigation/navbar"
+import type { Metadata, Viewport } from "next";
 
-const inter = Inter({ subsets: ["latin"] })
+import Navbar from "@/components/navigation/navbar";
+import { ThemeProvider } from "@/components/theme-provider";
+import { Providers } from "@/app/providers";
+import { siteConfig } from "@/config/site";
+import { cn } from "@/lib/utils";
 
 interface RootLayoutProps {
-  children: React.ReactNode
+  children: React.ReactNode;
 }
 
 export const metadata: Metadata = {
@@ -50,44 +48,28 @@ export const metadata: Metadata = {
     title: siteConfig.name,
     description: siteConfig.description,
     images: [siteConfig.ogImage],
-    creator: "@_rdev7",
+    creator: "@XLayerOfficial",
   },
   icons: {
     icon: "/favicon.ico",
   },
-}
+};
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "white" },
-    { media: "(prefers-color-scheme: dark)", color: "black" },
-  ],
-}
+  themeColor: "#050816",
+};
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head />
-      <body
-        className={cn(
-          "min-h-screen bg-background antialiased flex flex-col",
-          inter.className
-        )}
-      >
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
+      <body className={cn("min-h-screen bg-background antialiased")}>
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
           <Providers>
             <Navbar />
-            <main className="flex-1">
-              {children}
-            </main>
+            <main className="relative flex-1">{children}</main>
           </Providers>
         </ThemeProvider>
       </body>
     </html>
-  )
+  );
 }

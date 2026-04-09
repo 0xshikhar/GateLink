@@ -1,331 +1,265 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
+import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ArrowLeft, CheckCircle2, Plus, Shield, Sparkles, Trash2 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Plus, Trash2, Shield, AlertTriangle } from "lucide-react";
-import Link from "next/link";
-import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
-import { parseEther } from "viem";
+import { BrandMark } from "@/components/brand-mark";
 
 export default function CreatePolicyPage() {
-	const { address, isConnected } = useAccount();
-	const { writeContract, isPending, data: txHash } = useWriteContract();
-	const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({
-		hash: txHash,
-	});
+  const { isConnected } = useAccount();
+  const [formData, setFormData] = useState({
+    agentWallet: "",
+    dailySpendCap: "500",
+    maxAmountPerTx: "200",
+    validUntil: "",
+    subDelegationAllowed: false,
+  });
+  const [tokenAllowlist, setTokenAllowlist] = useState<string[]>(["USDC", "ETH", "OKB"]);
+  const [protocolAllowlist, setProtocolAllowlist] = useState<string[]>(["Uniswap", "Aave"]);
 
-	const [formData, setFormData] = useState({
-		agentWallet: "",
-		dailySpendCap: "",
-		maxAmountPerTx: "",
-		validUntil: "",
-		subDelegationAllowed: false,
-	});
+  const addField = (setter: Dispatch<SetStateAction<string[]>>) => setter((current) => [...current, ""]);
+  const removeField = (
+    setter: Dispatch<SetStateAction<string[]>>,
+    list: string[],
+    index: number,
+  ) => {
+    if (list.length > 1) {
+      setter(list.filter((_, i) => i !== index));
+    }
+  };
 
-	const [tokenAllowlist, setTokenAllowlist] = useState<string[]>([""]);
-	const [protocolAllowlist, setProtocolAllowlist] = useState<string[]>([""]);
+  const updateField = (
+    setter: Dispatch<SetStateAction<string[]>>,
+    list: string[],
+    index: number,
+    value: string,
+  ) => {
+    const next = [...list];
+    next[index] = value;
+    setter(next);
+  };
 
-	const addTokenField = () => setTokenAllowlist([...tokenAllowlist, ""]);
-	const addProtocolField = () => setProtocolAllowlist([...protocolAllowlist, ""]);
+  if (!isConnected) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="glass-panel rounded-[2rem] p-8 text-center">
+          <Shield className="mx-auto h-12 w-12 text-cyan-200" />
+          <h1 className="mt-4 text-3xl font-semibold text-white">Connect your wallet first</h1>
+          <p className="mt-2 text-sm text-slate-300">
+            The policy creator is scoped to the connected wallet and writes delegation settings for the Agentic Wallet you own.
+          </p>
+          <div className="mt-6">
+            <Button asChild className="bg-white text-slate-950 hover:bg-slate-100">
+              <Link href="/">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to dashboard
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-	const removeTokenField = (index: number) => {
-		if (tokenAllowlist.length > 1) {
-			setTokenAllowlist(tokenAllowlist.filter((_, i) => i !== index));
-		}
-	};
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <Button asChild variant="ghost" className="mb-6 text-white/65 hover:bg-white/5 hover:text-white">
+        <Link href="/policies">
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Back to policies
+        </Link>
+      </Button>
 
-	const removeProtocolField = (index: number) => {
-		if (protocolAllowlist.length > 1) {
-			setProtocolAllowlist(protocolAllowlist.filter((_, i) => i !== index));
-		}
-	};
+      <div className="grid gap-6 lg:grid-cols-[1.08fr_0.92fr]">
+        <div className="glass-panel rounded-[2rem] p-6 sm:p-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
+              <BrandMark className="h-7 w-7" />
+            </div>
+            <div>
+              <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Policy builder</p>
+              <h1 className="text-3xl font-semibold text-white">Create delegation policy</h1>
+            </div>
+          </div>
 
-	const updateToken = (index: number, value: string) => {
-		const updated = [...tokenAllowlist];
-		updated[index] = value;
-		setTokenAllowlist(updated);
-	};
+          <form className="mt-8 space-y-8">
+            <section className="space-y-4">
+              <div className="flex items-center gap-2 text-white">
+                <Shield className="h-5 w-5 text-cyan-200" />
+                <h2 className="text-lg font-semibold">Agent wallet</h2>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="agentWallet" className="text-white/70">Agent wallet address</Label>
+                <Input
+                  id="agentWallet"
+                  placeholder="0x..."
+                  value={formData.agentWallet}
+                  onChange={(e) => setFormData({ ...formData, agentWallet: e.target.value })}
+                  className="border-white/10 bg-black/20 text-white placeholder:text-white/30"
+                />
+              </div>
+            </section>
 
-	const updateProtocol = (index: number, value: string) => {
-		const updated = [...protocolAllowlist];
-		updated[index] = value;
-		setProtocolAllowlist(updated);
-	};
+            <section className="space-y-4">
+              <div className="flex items-center gap-2 text-white">
+                <Sparkles className="h-5 w-5 text-lime-200" />
+                <h2 className="text-lg font-semibold">Spending limits</h2>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="dailySpendCap" className="text-white/70">Daily spend cap</Label>
+                  <Input
+                    id="dailySpendCap"
+                    type="number"
+                    placeholder="500"
+                    value={formData.dailySpendCap}
+                    onChange={(e) => setFormData({ ...formData, dailySpendCap: e.target.value })}
+                    className="border-white/10 bg-black/20 text-white placeholder:text-white/30"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="maxAmountPerTx" className="text-white/70">Max per transaction</Label>
+                  <Input
+                    id="maxAmountPerTx"
+                    type="number"
+                    placeholder="200"
+                    value={formData.maxAmountPerTx}
+                    onChange={(e) => setFormData({ ...formData, maxAmountPerTx: e.target.value })}
+                    className="border-white/10 bg-black/20 text-white placeholder:text-white/30"
+                  />
+                </div>
+              </div>
+            </section>
 
-	const handleSubmit = async (e: React.FormEvent) => {
-		e.preventDefault();
+            <section className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-semibold text-white">Token allowlist</h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addField(setTokenAllowlist)}
+                    className="border-white/10 bg-white/5 text-white hover:bg-white/10"
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add
+                  </Button>
+                </div>
+                <div className="space-y-3">
+                  {tokenAllowlist.map((token, index) => (
+                    <div key={`token-${index}`} className="flex gap-2">
+                      <Input
+                        value={token}
+                        onChange={(e) => updateField(setTokenAllowlist, tokenAllowlist, index, e.target.value)}
+                        className="border-white/10 bg-black/20 text-white placeholder:text-white/30"
+                        placeholder="USDC, ETH, OKB..."
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeField(setTokenAllowlist, tokenAllowlist, index)}
+                        className="text-white/50 hover:bg-white/5 hover:text-white"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
 
-		if (!isConnected) return;
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-semibold text-white">Protocol allowlist</h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addField(setProtocolAllowlist)}
+                    className="border-white/10 bg-white/5 text-white hover:bg-white/10"
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add
+                  </Button>
+                </div>
+                <div className="space-y-3">
+                  {protocolAllowlist.map((protocol, index) => (
+                    <div key={`protocol-${index}`} className="flex gap-2">
+                      <Input
+                        value={protocol}
+                        onChange={(e) => updateField(setProtocolAllowlist, protocolAllowlist, index, e.target.value)}
+                        className="border-white/10 bg-black/20 text-white placeholder:text-white/30"
+                        placeholder="Uniswap, Aave..."
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeField(setProtocolAllowlist, protocolAllowlist, index)}
+                        className="text-white/50 hover:bg-white/5 hover:text-white"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
 
-		try {
-			// Placeholder - will wire to actual contract once deployed
-			console.log("Creating policy:", {
-				...formData,
-				tokenAllowlist: tokenAllowlist.filter((t) => t),
-				protocolAllowlist: protocolAllowlist.filter((p) => p),
-			});
-		} catch (error) {
-			console.error("Error creating policy:", error);
-		}
-	};
+            <section className="flex items-center justify-between rounded-2xl border border-white/8 bg-black/20 px-4 py-4">
+              <div>
+                <h2 className="text-sm font-medium text-white">Allow sub-delegation</h2>
+                <p className="text-xs text-white/45">Let this agent delegate part of its scope to another agent.</p>
+              </div>
+              <Switch
+                checked={formData.subDelegationAllowed}
+                onCheckedChange={(checked) => setFormData({ ...formData, subDelegationAllowed: checked })}
+              />
+            </section>
+          </form>
+        </div>
 
-	if (!isConnected) {
-		return (
-			<div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-				<main className="container mx-auto px-4 py-8">
-					<Card className="max-w-md mx-auto bg-slate-900 border-slate-700">
-						<CardHeader>
-							<CardTitle className="text-white">Connect Wallet</CardTitle>
-							<CardDescription className="text-slate-400">
-								Connect your wallet to create a delegation policy
-							</CardDescription>
-						</CardHeader>
-						<CardContent>
-							<Link href="/">
-								<Button className="w-full">
-									<Shield className="mr-2 h-4 w-4" />
-									Go to Home
-								</Button>
-							</Link>
-						</CardContent>
-					</Card>
-				</main>
-			</div>
-		);
-	}
+        <aside className="space-y-6">
+          <div className="glass-panel rounded-[2rem] p-6">
+            <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Preview</p>
+            <div className="mt-4 space-y-3 text-sm text-white/80">
+              <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
+                <p className="text-white/45">Agent</p>
+                <p className="mt-1 font-mono text-xs">{formData.agentWallet || "0x…"}</p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
+                <p className="text-white/45">Limits</p>
+                <p className="mt-1">{formData.maxAmountPerTx} USDC / tx, {formData.dailySpendCap} USDC / day</p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
+                <p className="text-white/45">Scope</p>
+                <p className="mt-1">Token and protocol allowlists, wired through PolicyGate on X Layer.</p>
+              </div>
+            </div>
+            <Button className="mt-6 w-full bg-white text-slate-950 hover:bg-slate-100">
+              Create policy
+              <CheckCircle2 className="ml-2 h-4 w-4" />
+            </Button>
+          </div>
 
-	return (
-		<div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-			<main className="container mx-auto px-4 py-8 max-w-3xl">
-				<Link href="/">
-					<Button variant="ghost" className="mb-6 text-slate-400 hover:text-white">
-						<ArrowLeft className="mr-2 h-4 w-4" />
-						Back to Dashboard
-					</Button>
-				</Link>
-
-				<Card className="bg-slate-900/90 border-slate-700">
-					<CardHeader>
-						<div className="flex items-center gap-3">
-							<div className="p-2 rounded-lg bg-blue-500/20">
-								<Shield className="h-5 w-5 text-blue-400" />
-							</div>
-							<div>
-								<CardTitle className="text-white text-xl">Create Delegation Policy</CardTitle>
-								<CardDescription className="text-slate-400">
-									Define scoped permissions for your agent wallet
-								</CardDescription>
-							</div>
-						</div>
-					</CardHeader>
-
-					<CardContent>
-						<form onSubmit={handleSubmit} className="space-y-8">
-							<div className="space-y-4">
-								<h3 className="text-lg font-semibold text-white flex items-center gap-2">
-									<Shield className="h-5 w-5 text-purple-400" />
-									Agent Wallet
-								</h3>
-								<div className="space-y-2">
-									<Label htmlFor="agentWallet" className="text-slate-300">
-										Agent Wallet Address
-									</Label>
-									<Input
-										id="agentWallet"
-										placeholder="0x..."
-										value={formData.agentWallet}
-										onChange={(e) => setFormData({ ...formData, agentWallet: e.target.value })}
-										className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500"
-									/>
-									<p className="text-xs text-slate-500">
-										The OKX Agentic Wallet address that will receive these permissions
-									</p>
-								</div>
-							</div>
-
-							<div className="space-y-4">
-								<h3 className="text-lg font-semibold text-white flex items-center gap-2">
-									<AlertTriangle className="h-5 w-5 text-yellow-400" />
-									Spending Limits
-								</h3>
-								<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-									<div className="space-y-2">
-										<Label htmlFor="dailySpendCap" className="text-slate-300">
-											Daily Spend Cap (USDC)
-										</Label>
-										<Input
-											id="dailySpendCap"
-											type="number"
-											placeholder="500"
-											value={formData.dailySpendCap}
-											onChange={(e) => setFormData({ ...formData, dailySpendCap: e.target.value })}
-											className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500"
-										/>
-									</div>
-									<div className="space-y-2">
-										<Label htmlFor="maxAmountPerTx" className="text-slate-300">
-											Max Per Transaction (USDC)
-										</Label>
-										<Input
-											id="maxAmountPerTx"
-											type="number"
-											placeholder="200"
-											value={formData.maxAmountPerTx}
-											onChange={(e) => setFormData({ ...formData, maxAmountPerTx: e.target.value })}
-											className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500"
-										/>
-									</div>
-								</div>
-							</div>
-
-							<div className="space-y-4">
-								<h3 className="text-lg font-semibold text-white">Token Allowlist</h3>
-								<div className="space-y-2">
-									{tokenAllowlist.map((token, index) => (
-										<div key={index} className="flex gap-2">
-											<Input
-												placeholder="Token address (e.g., 0x...)"
-												value={token}
-												onChange={(e) => updateToken(index, e.target.value)}
-												className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500"
-											/>
-											{tokenAllowlist.length > 1 && (
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													onClick={() => removeTokenField(index)}
-													className="text-slate-400 hover:text-red-400"
-												>
-													<Trash2 className="h-4 w-4" />
-												</Button>
-											)}
-										</div>
-									))}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={addTokenField}
-										className="border-slate-600 text-slate-300 hover:bg-slate-800"
-									>
-										<Plus className="mr-2 h-4 w-4" />
-										Add Token
-									</Button>
-								</div>
-							</div>
-
-							<div className="space-y-4">
-								<h3 className="text-lg font-semibold text-white">Protocol Allowlist</h3>
-								<div className="space-y-2">
-									{protocolAllowlist.map((protocol, index) => (
-										<div key={index} className="flex gap-2">
-											<Input
-												placeholder="Protocol address (e.g., Uniswap Router)"
-												value={protocol}
-												onChange={(e) => updateProtocol(index, e.target.value)}
-												className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500"
-											/>
-											{protocolAllowlist.length > 1 && (
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													onClick={() => removeProtocolField(index)}
-													className="text-slate-400 hover:text-red-400"
-												>
-													<Trash2 className="h-4 w-4" />
-												</Button>
-											)}
-										</div>
-									))}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={addProtocolField}
-										className="border-slate-600 text-slate-300 hover:bg-slate-800"
-									>
-										<Plus className="mr-2 h-4 w-4" />
-										Add Protocol
-									</Button>
-								</div>
-							</div>
-
-							<div className="space-y-4">
-								<h3 className="text-lg font-semibold text-white">Time & Access</h3>
-								<div className="space-y-2">
-									<Label htmlFor="validUntil" className="text-slate-300">
-										Valid Until (Unix Timestamp)
-									</Label>
-									<Input
-										id="validUntil"
-										type="number"
-										placeholder="1767225600"
-										value={formData.validUntil}
-										onChange={(e) => setFormData({ ...formData, validUntil: e.target.value })}
-										className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500"
-									/>
-								</div>
-								<div className="flex items-center justify-between p-4 bg-slate-800/50 rounded-lg border border-slate-700">
-									<div className="space-y-1">
-										<Label htmlFor="subDelegation" className="text-white">
-											Allow Sub-Delegation
-										</Label>
-										<p className="text-sm text-slate-400">
-											Allow this agent to delegate a subset of permissions to another agent
-										</p>
-									</div>
-									<Switch
-										id="subDelegation"
-										checked={formData.subDelegationAllowed}
-										onCheckedChange={(checked) =>
-											setFormData({ ...formData, subDelegationAllowed: checked })
-										}
-									/>
-								</div>
-							</div>
-
-							{txHash && (
-								<Alert className="bg-slate-800 border-slate-600">
-									<AlertTitle className="text-white">
-										{isConfirming ? "Confirming..." : isSuccess ? "Policy Created!" : "Transaction Sent"}
-									</AlertTitle>
-									<AlertDescription className="text-slate-300">
-										{isConfirming && "Waiting for confirmation..."}
-										{isSuccess && "Your policy has been created onchain."}
-										{!isConfirming && !isSuccess && (
-											<code className="text-sm">{txHash}</code>
-										)}
-									</AlertDescription>
-								</Alert>
-							)}
-
-							<div className="flex gap-4 pt-4">
-								<Link href="/" className="flex-1">
-									<Button variant="outline" type="button" className="w-full border-slate-600 text-slate-300">
-										Cancel
-									</Button>
-								</Link>
-								<Button
-									type="submit"
-									disabled={isPending || isConfirming}
-									className="flex-1 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500"
-								>
-									{isPending || isConfirming ? "Creating..." : "Create Policy"}
-								</Button>
-							</div>
-						</form>
-					</CardContent>
-				</Card>
-			</main>
-		</div>
-	);
+          <div className="glass-panel rounded-[2rem] p-6">
+            <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">What happens next</p>
+            <ul className="mt-4 space-y-3 text-sm text-white/75">
+              <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">The policy is written onchain.</li>
+              <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">The agent checks the registry before execution.</li>
+              <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">PolicyGate forwards only approved calls.</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
 }
