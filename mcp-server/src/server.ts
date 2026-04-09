@@ -5,20 +5,28 @@ import { decodeEventLog } from "viem";
 import {
   abi,
   auditGetSchema,
+  auditGetShape,
   auditListSchema,
+  auditListShape,
   deployment,
   eventNames,
   getPolicyGateAddress,
   getRegistryAddress,
   getWalletClient,
   policyConfigSchema,
+  policyConfigShape,
   policyListSchema,
+  policyListShape,
   policyLookupSchema,
+  policyLookupShape,
   publicClient,
   validateActionSchema,
+  validateActionShape,
 } from "./contracts";
 import { formatPolicy, stringify } from "./format";
 import { env } from "./env";
+
+type PolicyRecord = Awaited<ReturnType<typeof readPolicy>>;
 
 async function readPolicy(agentWallet: `0x${string}`) {
   try {
@@ -63,6 +71,7 @@ async function listPolicies(owner: `0x${string}`, limit: number) {
   const policies = await Promise.all(
     agentWallets.map(async (agentWallet) => {
       const policy = await readPolicy(agentWallet as `0x${string}`);
+      if (!policy) return null;
       return {
         agentWallet,
         active: policy.active,
@@ -75,8 +84,8 @@ async function listPolicies(owner: `0x${string}`, limit: number) {
 
   return stringify({
     owner,
-    count: policies.length,
-    policies,
+    count: policies.filter(Boolean).length,
+    policies: policies.filter(Boolean),
   });
 }
 
@@ -160,12 +169,13 @@ async function writePolicy(
     address: getRegistryAddress(),
     abi,
     functionName: method,
+    account: walletClient.account,
     args: [
       {
         agentWallet: input.agentWallet,
         tokenAllowlist: input.tokenAllowlist,
         protocolAllowlist: input.protocolAllowlist,
-        allowedActions: input.allowedActions,
+        allowedActions: input.allowedActions as `0x${string}`[],
         maxAmountPerTx: input.maxAmountPerTx,
         dailySpendCap: input.dailySpendCap,
         validUntil: input.validUntil,
@@ -189,6 +199,7 @@ async function writeSingleAction(method: "pausePolicy" | "revokePolicy", agentWa
     address: getRegistryAddress(),
     abi,
     functionName: method,
+    account: walletClient.account,
     args: [agentWallet],
   });
 
@@ -208,9 +219,10 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_get",
     "Fetch the full policy for one agent wallet.",
-    policyLookupSchema,
+    policyLookupShape,
     async (args) => {
-      const policy = await readPolicy(args.agentWallet as `0x${string}`);
+      const input = policyLookupSchema.parse(args);
+      const policy = await readPolicy(input.agentWallet as `0x${string}`);
 
       if (!policy) {
         return {
@@ -219,7 +231,7 @@ export function createRegistryMcpServer() {
               type: "text",
               text: stringify({
                 exists: false,
-                agentWallet: args.agentWallet,
+                agentWallet: input.agentWallet,
                 registry: getRegistryAddress(),
                 policyGate: getPolicyGateAddress(),
               }),
@@ -232,7 +244,7 @@ export function createRegistryMcpServer() {
         address: getRegistryAddress(),
         abi,
         functionName: "getRemainingAllowance",
-        args: [args.agentWallet as `0x${string}`],
+        args: [input.agentWallet as `0x${string}`],
       })) as readonly [bigint, bigint];
 
       return {
@@ -254,12 +266,15 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_list",
     "List policies created by an owner wallet.",
-    policyListSchema,
+    policyListShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await listPolicies(args.owner as `0x${string}`, args.limit),
+          text: await listPolicies(
+            policyListSchema.parse(args).owner as `0x${string}`,
+            policyListSchema.parse(args).limit
+          ),
         },
       ],
     })
@@ -268,18 +283,19 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_validate",
     "Preview whether an action would be approved by the registry.",
-    validateActionSchema,
+    validateActionShape,
     async (args) => {
+      const input = validateActionSchema.parse(args);
       const result = (await publicClient.readContract({
         address: getRegistryAddress(),
         abi,
         functionName: "validateAction",
         args: [
-          args.agentWallet,
-          args.token,
-          args.target,
-          args.actionSelector,
-          args.amount,
+          input.agentWallet,
+          input.token,
+          input.target,
+          input.actionSelector as `0x${string}`,
+          input.amount,
         ],
       })) as readonly [boolean, string, bigint, bigint];
 
@@ -304,12 +320,12 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_create",
     "Create a delegation policy onchain.",
-    policyConfigSchema,
+    policyConfigShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await writePolicy("createPolicy", args),
+          text: await writePolicy("createPolicy", policyConfigSchema.parse(args)),
         },
       ],
     })
@@ -318,12 +334,12 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_update",
     "Update an existing delegation policy onchain.",
-    policyConfigSchema,
+    policyConfigShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await writePolicy("updatePolicy", args),
+          text: await writePolicy("updatePolicy", policyConfigSchema.parse(args)),
         },
       ],
     })
@@ -332,12 +348,12 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_pause",
     "Pause an existing delegation policy.",
-    policyLookupSchema,
+    policyLookupShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await writeSingleAction("pausePolicy", args.agentWallet as `0x${string}`),
+          text: await writeSingleAction("pausePolicy", policyLookupSchema.parse(args).agentWallet as `0x${string}`),
         },
       ],
     })
@@ -346,12 +362,12 @@ export function createRegistryMcpServer() {
   server.tool(
     "policy_revoke",
     "Revoke an existing delegation policy.",
-    policyLookupSchema,
+    policyLookupShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await writeSingleAction("revokePolicy", args.agentWallet as `0x${string}`),
+          text: await writeSingleAction("revokePolicy", policyLookupSchema.parse(args).agentWallet as `0x${string}`),
         },
       ],
     })
@@ -360,12 +376,15 @@ export function createRegistryMcpServer() {
   server.tool(
     "audit_list",
     "List recent approval and block events from the registry.",
-    auditListSchema,
+    auditListShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await listAudit(args.agentWallet as `0x${string}` | undefined, args.limit),
+          text: await listAudit(
+            auditListSchema.parse(args).agentWallet as `0x${string}` | undefined,
+            auditListSchema.parse(args).limit
+          ),
         },
       ],
     })
@@ -374,12 +393,12 @@ export function createRegistryMcpServer() {
   server.tool(
     "audit_get",
     "Inspect registry events contained in a transaction receipt.",
-    auditGetSchema,
+    auditGetShape,
     async (args) => ({
       content: [
         {
           type: "text",
-          text: await getAuditByTxHash(args.txHash as `0x${string}`),
+          text: await getAuditByTxHash(auditGetSchema.parse(args).txHash as `0x${string}`),
         },
       ],
     })
@@ -388,7 +407,7 @@ export function createRegistryMcpServer() {
   server.tool(
     "registry_status",
     "Return the current registry and PolicyGate addresses for the active deployment.",
-    z.object({}),
+    {},
     async () => ({
       content: [
         {

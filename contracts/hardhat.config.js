@@ -48,7 +48,7 @@ module.exports = {
       accounts: [PRIVATE_KEY]
     },
     xlayerTestnet: {
-      url: XLAYER_TESTNET_RPC_URL,
+      url: "https://testrpc.xlayer.tech/terigon",
       accounts: [PRIVATE_KEY]
     },
     xlayer: {

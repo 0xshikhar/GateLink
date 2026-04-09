@@ -7,8 +7,8 @@ import {
   defineChain,
   http,
   isAddress,
-  privateKeyToAccount,
 } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 
 import { env } from "./env";
@@ -39,6 +39,7 @@ export const policyConfigSchema = z.object({
   validUntil: bigIntLike,
   subDelegationAllowed: z.boolean().default(false),
 });
+export const policyConfigShape = policyConfigSchema.shape;
 
 export const validateActionSchema = z.object({
   agentWallet: addressSchema,
@@ -47,24 +48,29 @@ export const validateActionSchema = z.object({
   actionSelector: selectorSchema,
   amount: bigIntLike,
 });
+export const validateActionShape = validateActionSchema.shape;
 
 export const auditListSchema = z.object({
   agentWallet: addressSchema.optional(),
   limit: z.number().int().positive().max(100).default(20),
 });
+export const auditListShape = auditListSchema.shape;
 
 export const auditGetSchema = z.object({
   txHash: z.string().min(1),
 });
+export const auditGetShape = auditGetSchema.shape;
 
 export const policyLookupSchema = z.object({
   agentWallet: addressSchema,
 });
+export const policyLookupShape = policyLookupSchema.shape;
 
 export const policyListSchema = z.object({
   owner: addressSchema,
   limit: z.number().int().positive().max(100).default(20),
 });
+export const policyListShape = policyListSchema.shape;
 
 type DeploymentAddresses = z.infer<typeof deploymentSchema>;
 
