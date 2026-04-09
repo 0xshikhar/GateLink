@@ -1,65 +1,70 @@
-"use client"
-import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { useAuth } from '@/hooks/useAuth';
-import { useAccount } from 'wagmi';
-import { useState } from 'react';
+"use client";
+
+import { ConnectButton } from "@rainbow-me/rainbowkit";
+import { Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 export function AuthButton() {
-    const { address } = useAccount();
-    const { login, logout, isLoading, isAuthenticated, user, isAutoSigningIn } = useAuth();
-    const [error, setError] = useState<string>();
+  return (
+    <ConnectButton.Custom>
+      {({ account, chain, mounted, openAccountModal, openChainModal, openConnectModal }) => {
+        const ready = mounted;
+        const connected = ready && account && chain;
 
-    const handleLogin = async () => {
-        try {
-            setError(undefined);
-            await login();
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to login');
+        if (!ready) {
+          return (
+            <Button
+              variant="outline"
+              className="border-white/10 bg-white/5 text-white/50"
+              disabled
+            >
+              Loading wallet
+            </Button>
+          );
         }
-    };
 
-    return (
-        <div className="flex items-center gap-2 flex-wrap">
-            <ConnectButton />
+        if (!connected) {
+          return (
+            <Button
+              onClick={openConnectModal}
+              className="bg-[linear-gradient(135deg,#e2e8f0_0%,#a3e635_100%)] text-slate-950 hover:opacity-95"
+            >
+              <Wallet className="mr-2 h-4 w-4" />
+              Connect wallet
+            </Button>
+          );
+        }
 
-            {/* Show sign-in button only if:
-                1. Wallet is connected
-                2. User is not authenticated
-                3. Not currently auto-signing in
-            */}
-            {address && !isAuthenticated && !isAutoSigningIn && (
-                <button
-                    onClick={handleLogin}
-                    disabled={isLoading}
-                    className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
-                >
-                    {isLoading ? 'Signing...' : 'Sign-In'}
-                </button>
-            )}
+        if (chain?.unsupported) {
+          return (
+            <Button
+              onClick={openChainModal}
+              className="border border-amber-400/30 bg-amber-400/10 text-amber-100 hover:bg-amber-400/15"
+            >
+              Wrong network
+            </Button>
+          );
+        }
 
-            {/* Show auto-signing indicator */}
-            {isAutoSigningIn && (
-                <div className="px-4 py-2 bg-gray-500 text-white rounded animate-pulse">
-                    Signing in...
-                </div>
-            )}
-
-            {isAuthenticated && (
-                <button
-                    onClick={logout}
-                    className="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600 transition-colors"
-                >
-                    Sign Out
-                </button>
-            )}
-
-            {error && <p className="text-red-500 w-full mt-2">{error}</p>}
-
-            {/* {isAuthenticated && user && (
-                <div className="mt-2 text-sm text-gray-500">
-                    Signed in as {user.username || user.walletAddress}
-                </div>
-            )} */}
-        </div>
-    );
+        return (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              onClick={openChainModal}
+              className="rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium tracking-[0.18em] text-white/75 transition hover:border-white/20 hover:bg-white/10"
+            >
+              {chain.name}
+            </button>
+            <button
+              onClick={openAccountModal}
+              className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-sm font-medium text-white transition hover:border-cyan-300/30 hover:bg-cyan-300/15"
+            >
+              <span className="font-mono text-xs tracking-[0.18em] text-white/85">
+                {account.address.slice(0, 6)}…{account.address.slice(-4)}
+              </span>
+            </button>
+          </div>
+        );
+      }}
+    </ConnectButton.Custom>
+  );
 }
