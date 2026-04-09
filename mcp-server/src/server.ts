@@ -1,0 +1,408 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { decodeEventLog } from "viem";
+
+import {
+  abi,
+  auditGetSchema,
+  auditListSchema,
+  deployment,
+  eventNames,
+  getPolicyGateAddress,
+  getRegistryAddress,
+  getWalletClient,
+  policyConfigSchema,
+  policyListSchema,
+  policyLookupSchema,
+  publicClient,
+  validateActionSchema,
+} from "./contracts";
+import { formatPolicy, stringify } from "./format";
+import { env } from "./env";
+
+async function readPolicy(agentWallet: `0x${string}`) {
+  try {
+    const policy = (await publicClient.readContract({
+      address: getRegistryAddress(),
+      abi,
+      functionName: "getPolicy",
+      args: [agentWallet],
+    })) as any;
+
+    return policy as {
+      owner: `0x${string}`;
+      agentWallet: `0x${string}`;
+      tokenAllowlist: `0x${string}`[];
+      protocolAllowlist: `0x${string}`[];
+      allowedActions: `0x${string}`[];
+      maxAmountPerTx: bigint;
+      dailySpendCap: bigint;
+      currentDaySpend: bigint;
+      lastResetDay: bigint;
+      validUntil: bigint;
+      subDelegationAllowed: boolean;
+      active: boolean;
+      exists: boolean;
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function listPolicies(owner: `0x${string}`, limit: number) {
+  const events = await publicClient.getContractEvents({
+    address: getRegistryAddress(),
+    abi,
+    eventName: eventNames.policyCreated,
+    args: { owner },
+    fromBlock: BigInt(env.START_BLOCK),
+    toBlock: "latest",
+  });
+
+  const agentWallets = Array.from(new Set(events.map((event) => event.args.agentWallet))).slice(0, limit);
+  const policies = await Promise.all(
+    agentWallets.map(async (agentWallet) => {
+      const policy = await readPolicy(agentWallet as `0x${string}`);
+      return {
+        agentWallet,
+        active: policy.active,
+        exists: policy.exists,
+        owner: policy.owner,
+        validUntil: policy.validUntil.toString(),
+      };
+    })
+  );
+
+  return stringify({
+    owner,
+    count: policies.length,
+    policies,
+  });
+}
+
+async function listAudit(agentWallet: `0x${string}` | undefined, limit: number) {
+  const fromBlock = BigInt(env.START_BLOCK);
+  const [validated, blocked] = await Promise.all([
+    publicClient.getContractEvents({
+      address: getRegistryAddress(),
+      abi,
+      eventName: eventNames.actionValidated,
+      args: agentWallet ? { agentWallet } : undefined,
+      fromBlock,
+      toBlock: "latest",
+    }),
+    publicClient.getContractEvents({
+      address: getRegistryAddress(),
+      abi,
+      eventName: eventNames.actionBlocked,
+      args: agentWallet ? { agentWallet } : undefined,
+      fromBlock,
+      toBlock: "latest",
+    }),
+  ]);
+
+  const merged = [...validated, ...blocked]
+    .sort((a, b) => Number(a.blockNumber - b.blockNumber) || Number(a.logIndex - b.logIndex))
+    .slice(-limit)
+    .map((event) => ({
+      event: event.eventName,
+      agentWallet: event.args.agentWallet,
+      actionHash: event.args.actionHash,
+      amount: "amount" in event.args ? String(event.args.amount) : undefined,
+      reason: "reason" in event.args ? event.args.reason : undefined,
+      txHash: event.transactionHash,
+      blockNumber: event.blockNumber?.toString(),
+    }));
+
+  return stringify({
+    registry: getRegistryAddress(),
+    count: merged.length,
+    events: merged,
+  });
+}
+
+async function getAuditByTxHash(txHash: `0x${string}`) {
+  const receipt = await publicClient.getTransactionReceipt({ hash: txHash });
+  const decodedLogs = receipt.logs
+    .filter((log) => log.address.toLowerCase() === getRegistryAddress().toLowerCase())
+    .map((log) => {
+      try {
+        const decoded = decodeEventLog({
+          abi,
+          data: log.data,
+          topics: log.topics,
+        });
+        return {
+          eventName: decoded.eventName,
+          args: decoded.args,
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+
+  return stringify({
+    txHash,
+    status: receipt.status,
+    blockNumber: receipt.blockNumber.toString(),
+    gasUsed: receipt.gasUsed.toString(),
+    events: decodedLogs,
+  });
+}
+
+async function writePolicy(
+  method: "createPolicy" | "updatePolicy",
+  input: z.infer<typeof policyConfigSchema>
+) {
+  const walletClient = getWalletClient();
+  const hash = await walletClient.writeContract({
+    address: getRegistryAddress(),
+    abi,
+    functionName: method,
+    args: [
+      {
+        agentWallet: input.agentWallet,
+        tokenAllowlist: input.tokenAllowlist,
+        protocolAllowlist: input.protocolAllowlist,
+        allowedActions: input.allowedActions,
+        maxAmountPerTx: input.maxAmountPerTx,
+        dailySpendCap: input.dailySpendCap,
+        validUntil: input.validUntil,
+        subDelegationAllowed: input.subDelegationAllowed,
+      },
+    ],
+  });
+
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  return stringify({
+    transactionHash: hash,
+    status: receipt.status,
+    registry: getRegistryAddress(),
+    policyGate: getPolicyGateAddress(),
+  });
+}
+
+async function writeSingleAction(method: "pausePolicy" | "revokePolicy", agentWallet: `0x${string}`) {
+  const walletClient = getWalletClient();
+  const hash = await walletClient.writeContract({
+    address: getRegistryAddress(),
+    abi,
+    functionName: method,
+    args: [agentWallet],
+  });
+
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  return stringify({
+    transactionHash: hash,
+    status: receipt.status,
+  });
+}
+
+export function createRegistryMcpServer() {
+  const server = new McpServer({
+    name: "agent-delegation-registry-mcp",
+    version: "0.1.0",
+  });
+
+  server.tool(
+    "policy_get",
+    "Fetch the full policy for one agent wallet.",
+    policyLookupSchema,
+    async (args) => {
+      const policy = await readPolicy(args.agentWallet as `0x${string}`);
+
+      if (!policy) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: stringify({
+                exists: false,
+                agentWallet: args.agentWallet,
+                registry: getRegistryAddress(),
+                policyGate: getPolicyGateAddress(),
+              }),
+            },
+          ],
+        };
+      }
+
+      const allowance = (await publicClient.readContract({
+        address: getRegistryAddress(),
+        abi,
+        functionName: "getRemainingAllowance",
+        args: [args.agentWallet as `0x${string}`],
+      })) as readonly [bigint, bigint];
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: formatPolicy(policy, {
+              registry: getRegistryAddress(),
+              policyGate: getPolicyGateAddress(),
+              remainingDailyAllowance: allowance[0].toString(),
+              remainingTxAllowance: allowance[1].toString(),
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    "policy_list",
+    "List policies created by an owner wallet.",
+    policyListSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await listPolicies(args.owner as `0x${string}`, args.limit),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "policy_validate",
+    "Preview whether an action would be approved by the registry.",
+    validateActionSchema,
+    async (args) => {
+      const result = (await publicClient.readContract({
+        address: getRegistryAddress(),
+        abi,
+        functionName: "validateAction",
+        args: [
+          args.agentWallet,
+          args.token,
+          args.target,
+          args.actionSelector,
+          args.amount,
+        ],
+      })) as readonly [boolean, string, bigint, bigint];
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: stringify({
+              approved: result[0],
+              reason: result[1],
+              remainingDailyAllowance: result[2].toString(),
+              remainingTxAllowance: result[3].toString(),
+              registry: getRegistryAddress(),
+              policyGate: getPolicyGateAddress(),
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    "policy_create",
+    "Create a delegation policy onchain.",
+    policyConfigSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await writePolicy("createPolicy", args),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "policy_update",
+    "Update an existing delegation policy onchain.",
+    policyConfigSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await writePolicy("updatePolicy", args),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "policy_pause",
+    "Pause an existing delegation policy.",
+    policyLookupSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await writeSingleAction("pausePolicy", args.agentWallet as `0x${string}`),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "policy_revoke",
+    "Revoke an existing delegation policy.",
+    policyLookupSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await writeSingleAction("revokePolicy", args.agentWallet as `0x${string}`),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "audit_list",
+    "List recent approval and block events from the registry.",
+    auditListSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await listAudit(args.agentWallet as `0x${string}` | undefined, args.limit),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "audit_get",
+    "Inspect registry events contained in a transaction receipt.",
+    auditGetSchema,
+    async (args) => ({
+      content: [
+        {
+          type: "text",
+          text: await getAuditByTxHash(args.txHash as `0x${string}`),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "registry_status",
+    "Return the current registry and PolicyGate addresses for the active deployment.",
+    z.object({}),
+    async () => ({
+      content: [
+        {
+          type: "text",
+          text: stringify({
+            registry: getRegistryAddress(),
+            policyGate: getPolicyGateAddress(),
+            chainId: env.CHAIN_ID,
+            deployment: deployment,
+          }),
+        },
+      ],
+    })
+  );
+
+  return server;
+}
