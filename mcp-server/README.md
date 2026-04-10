@@ -11,7 +11,9 @@ Dedicated MCP surface for the delegation registry project.
 
 ## Defaults
 
-- local development reads deployment data from `web-app/src/deployments/localhost.json`
+- local development reads deployment data from `web-app/src/deployments/xlayerTestnet.json`
+- the default chain is X Layer Testnet (`1952`)
+- the default RPC is the X Layer Testnet RPC endpoint
 - chain/RPC can be overridden with environment variables
 - read-only tools work without a private key
 - policy write tools require `MCP_PRIVATE_KEY`

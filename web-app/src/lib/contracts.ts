@@ -1,5 +1,5 @@
 import { delegationRegistryABI, policyGateABI } from "../contract/abi/delegation";
-import deployment from "../deployments/localhost.json";
+import deployment from "../deployments/xlayerTestnet.json";
 
 export const contractAddresses = {
     delegationRegistry: deployment.delegationRegistry,
@@ -9,7 +9,7 @@ export const contractAddresses = {
 // X Layer chain ID
 export const xLayerChainId = {
     mainnet: 196,
-    testnet: 195,
+    testnet: 1952,
 };
 
 export const blockExplorer = {

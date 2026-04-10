@@ -270,9 +270,9 @@ const delegationRegistryAbi = [
 function loadDeployment(): DeploymentAddresses | null {
   const candidates = [
     env.DEPLOYMENT_PATH ? resolve(process.cwd(), env.DEPLOYMENT_PATH) : "",
+    resolve(__dirname, "../../web-app/src/deployments/xlayerTestnet.json"),
     resolve(__dirname, "../../web-app/src/deployments/localhost.json"),
     resolve(__dirname, "../../deployment/xlayer-testnet.json"),
-    resolve(__dirname, "../../deployment/xlayer-mainnet.json"),
   ].filter(Boolean) as string[];
 
   for (const candidate of candidates) {
