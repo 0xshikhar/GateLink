@@ -1,0 +1,13 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="630" rx="40" fill="#050816"/>
+  <circle cx="250" cy="170" r="180" fill="#22D3EE" fill-opacity="0.14"/>
+  <circle cx="960" cy="100" r="180" fill="#A3E635" fill-opacity="0.12"/>
+  <circle cx="980" cy="510" r="220" fill="#22D3EE" fill-opacity="0.06"/>
+  <rect x="120" y="110" width="120" height="120" rx="34" fill="white" fill-opacity="0.05" stroke="rgba(255,255,255,0.12)"/>
+  <path d="M165 130L215 158V202L165 230L115 202V158L165 130Z" stroke="#38BDF8" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M145 162V196M185 162V196M142 162H188M142 196H188" stroke="#E2E8F0" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="165" cy="179" r="8" fill="#A3E635"/>
+  <text x="120" y="340" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="72" font-weight="700">Policy Gate</text>
+  <text x="120" y="400" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="400">Scoped permissions for autonomous wallets on X Layer</text>
+  <text x="120" y="472" fill="#7DD3FC" font-family="IBM Plex Mono, monospace" font-size="20" font-weight="500">RainbowKit + Wagmi + viem · Agentic Wallet · PolicyGate</text>
+</svg>
