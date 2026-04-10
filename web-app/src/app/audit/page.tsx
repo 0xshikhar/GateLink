@@ -1,19 +1,136 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Clock3, Shield, Slash } from "lucide-react";
+import { useAccount } from "wagmi";
 
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-const events = [
-  { time: "09:12", title: "Policy created", detail: "Treasury bot armed with a 500 USDC daily cap.", tone: "text-emerald-200", icon: CheckCircle2 },
-  { time: "09:38", title: "Swap approved", detail: "78 USDC routed through PolicyGate to Uniswap.", tone: "text-cyan-200", icon: Shield },
-  { time: "10:05", title: "Blocked action", detail: "Protocol call denied because it exceeded the per-tx limit.", tone: "text-rose-200", icon: Slash },
-];
+type AuditEvent = {
+  event: string;
+  agentWallet?: string;
+  owner?: string;
+  actionHash?: string;
+  reason?: string;
+  amount?: string;
+  txHash: string;
+  blockNumber: string;
+  timestamp?: string;
+};
 
 export default function AuditPage() {
+  const { address, isConnected } = useAccount();
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isConnected || !address) {
+      setEvents([]);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadAudit() {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const response = await fetch(`/api/audit?agentWallet=${address}&limit=10`, {
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(`Failed to load audit trail (${response.status})`);
+        }
+
+        const data = (await response.json()) as { events: AuditEvent[] };
+        setEvents(data.events || []);
+      } catch (fetchError) {
+        if ((fetchError as Error).name !== "AbortError") {
+          setError(fetchError instanceof Error ? fetchError.message : "Failed to load audit trail");
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    void loadAudit();
+
+    return () => controller.abort();
+  }, [address, isConnected]);
+
+  const approvedCount = events.filter((event) => event.event === "ActionValidated" || event.event === "PolicyCreated" || event.event === "PolicyUpdated" || event.event === "PolicyResumed").length;
+  const blockedCount = events.filter((event) => event.event === "ActionBlocked").length;
+  const remainingHeadroom = "Live onchain data";
+
+  const eventMeta = (event: AuditEvent) => {
+    if (event.event === "ActionBlocked") {
+      return {
+        icon: Slash,
+        tone: "text-rose-200",
+        title: "Blocked action",
+        detail: event.reason || "Denied by policy gate",
+      };
+    }
+
+    if (event.event === "ActionValidated") {
+      return {
+        icon: Shield,
+        tone: "text-cyan-200",
+        title: "Action approved",
+        detail: event.amount ? `${event.amount} units routed through PolicyGate.` : "Policy approved the action.",
+      };
+    }
+
+    if (event.event === "PolicyCreated") {
+      return {
+        icon: CheckCircle2,
+        tone: "text-emerald-200",
+        title: "Policy created",
+        detail: "A delegation policy was created on X Layer testnet.",
+      };
+    }
+
+    if (event.event === "PolicyUpdated") {
+      return {
+        icon: CheckCircle2,
+        tone: "text-emerald-200",
+        title: "Policy updated",
+        detail: "A delegation policy was updated onchain.",
+      };
+    }
+
+    if (event.event === "PolicyPaused") {
+      return {
+        icon: Slash,
+        tone: "text-rose-200",
+        title: "Policy paused",
+        detail: "The policy was temporarily disabled.",
+      };
+    }
+
+    if (event.event === "PolicyResumed") {
+      return {
+        icon: Shield,
+        tone: "text-cyan-200",
+        title: "Policy resumed",
+        detail: "The policy was re-armed for execution.",
+      };
+    }
+
+    return {
+      icon: Clock3,
+      tone: "text-white/70",
+      title: event.event,
+      detail: event.txHash,
+    };
+  };
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-8 flex items-center justify-between gap-4">
@@ -34,66 +151,93 @@ export default function AuditPage() {
         </Button>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-        <div className="glass-panel rounded-[2rem] p-6">
-          <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Summary</p>
-          <div className="mt-4 space-y-3">
-            {[
-              { label: "Approved actions", value: "12", tone: "text-emerald-200" },
-              { label: "Blocked actions", value: "3", tone: "text-rose-200" },
-              { label: "Remaining headroom", value: "348 USDC", tone: "text-cyan-200" },
-            ].map((item) => (
-              <div key={item.label} className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
-                <p className="text-xs uppercase tracking-[0.24em] text-white/45">{item.label}</p>
-                <p className={`mt-2 text-xl font-semibold ${item.tone}`}>{item.value}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-6 rounded-2xl border border-white/8 bg-black/20 p-4">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-white/55">Daily spend</span>
-              <span className="font-mono text-white">152 / 500 USDC</span>
-            </div>
-            <div className="mt-3 h-2 rounded-full bg-white/8">
-              <div className="h-full w-[30%] rounded-full bg-gradient-to-r from-cyan-400 to-lime-300" />
-            </div>
-          </div>
+      {!isConnected ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center">
+          <Shield className="mx-auto h-12 w-12 text-cyan-200" />
+          <h2 className="mt-4 text-2xl font-semibold text-white">Connect your wallet to see audit events</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">
+            The audit timeline is built from onchain events emitted by the deployed registry.
+          </p>
         </div>
-
-        <div className="glass-panel rounded-[2rem] p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Timeline</p>
-              <h2 className="mt-2 text-2xl font-semibold text-white">Recent policy events</h2>
-            </div>
-            <Badge className="border border-white/10 bg-white/5 text-white/75">Live demo data</Badge>
-          </div>
-
-          <div className="mt-6 space-y-4">
-            {events.map((event) => {
-              const Icon = event.icon;
-              return (
-                <div key={event.title} className="flex gap-4 rounded-2xl border border-white/8 bg-black/20 p-4">
-                  <div className="flex w-16 shrink-0 flex-col items-center gap-2 text-white/45">
-                    <Clock3 className="h-4 w-4" />
-                    <span className="font-mono text-sm">{event.time}</span>
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-base font-semibold text-white">{event.title}</h3>
-                        <p className="mt-1 text-sm text-slate-300">{event.detail}</p>
-                      </div>
-                      <Icon className={`h-5 w-5 ${event.tone}`} />
-                    </div>
-                  </div>
+      ) : isLoading ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center text-white/70">
+          Loading audit history from the deployed registry...
+        </div>
+      ) : error ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center">
+          <Shield className="mx-auto h-12 w-12 text-rose-300" />
+          <h2 className="mt-4 text-2xl font-semibold text-white">Could not load audit history</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">{error}</p>
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+          <div className="glass-panel rounded-[2rem] p-6">
+            <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Summary</p>
+            <div className="mt-4 space-y-3">
+              {[
+                { label: "Approved actions", value: String(approvedCount), tone: "text-emerald-200" },
+                { label: "Blocked actions", value: String(blockedCount), tone: "text-rose-200" },
+                { label: "Remaining headroom", value: remainingHeadroom, tone: "text-cyan-200" },
+              ].map((item) => (
+                <div key={item.label} className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.24em] text-white/45">{item.label}</p>
+                  <p className={`mt-2 text-xl font-semibold ${item.tone}`}>{item.value}</p>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+
+            <div className="mt-6 rounded-2xl border border-white/8 bg-black/20 p-4">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-white/55">Event volume</span>
+                <span className="font-mono text-white">{events.length} events</span>
+              </div>
+              <div className="mt-3 h-2 rounded-full bg-white/8">
+                <div className="h-full w-[30%] rounded-full bg-gradient-to-r from-cyan-400 to-lime-300" />
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-[2rem] p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Timeline</p>
+                <h2 className="mt-2 text-2xl font-semibold text-white">Recent policy events</h2>
+              </div>
+              <Badge className="border border-white/10 bg-white/5 text-white/75">Live onchain data</Badge>
+            </div>
+
+            <div className="mt-6 space-y-4">
+              {events.length === 0 ? (
+                <div className="rounded-2xl border border-white/8 bg-black/20 p-6 text-sm text-slate-300">
+                  No events were found for the connected wallet yet.
+                </div>
+              ) : (
+                events.map((event) => {
+                  const meta = eventMeta(event);
+                  const Icon = meta.icon;
+                  return (
+                    <div key={`${event.txHash}-${event.blockNumber}`} className="flex gap-4 rounded-2xl border border-white/8 bg-black/20 p-4">
+                      <div className="flex w-16 shrink-0 flex-col items-center gap-2 text-white/45">
+                        <Clock3 className="h-4 w-4" />
+                        <span className="font-mono text-sm">{event.blockNumber}</span>
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h3 className="text-base font-semibold text-white">{meta.title}</h3>
+                            <p className="mt-1 text-sm text-slate-300">{meta.detail}</p>
+                          </div>
+                          <Icon className={`h-5 w-5 ${meta.tone}`} />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ArrowLeft, ArrowRight, Plus, Shield } from "lucide-react";
@@ -8,21 +9,70 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { BrandMark } from "@/components/brand-mark";
 
-const mockPolicies = [
-  {
-    agentWallet: "0x742d35Cc6634C0532925a3b844Bc9e7595f2b123",
-    protocols: ["Uniswap V3", "Aave"],
-    tokens: ["USDC", "ETH", "OKB"],
-    dailyCap: 500,
-    maxPerTx: 200,
-    validUntil: 1767225600,
-    active: true,
-    spendUsed: 152,
-  },
-];
+type Policy = {
+  agentWallet: string;
+  tokenLabels: string[];
+  protocolLabels: string[];
+  dailySpendCap: string;
+  maxAmountPerTx: string;
+  validUntil: string;
+  currentDaySpend: string;
+  active: boolean;
+};
 
 export default function PoliciesPage() {
-  const { isConnected } = useAccount();
+  const { address, isConnected } = useAccount();
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isConnected || !address) {
+      setPolicies([]);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadPolicies() {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const response = await fetch(`/api/policies?owner=${address}`, {
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(`Failed to load policies (${response.status})`);
+        }
+
+        const data = (await response.json()) as { policies: Policy[] };
+        setPolicies(data.policies || []);
+      } catch (fetchError) {
+        if ((fetchError as Error).name !== "AbortError") {
+          setError(fetchError instanceof Error ? fetchError.message : "Failed to load policies");
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    void loadPolicies();
+
+    return () => controller.abort();
+  }, [address, isConnected]);
+
+  const openPolicies = policies.length;
+  const todayUsed = policies.reduce((sum, policy) => sum + Number(policy.currentDaySpend || 0), 0);
+
+  const formatDate = (value: string) => {
+    const timestamp = Number(value);
+    if (!Number.isFinite(timestamp)) {
+      return "Unknown";
+    }
+    return new Date(timestamp * 1000).toLocaleDateString();
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -60,6 +110,32 @@ export default function PoliciesPage() {
             </Button>
           </div>
         </div>
+      ) : isLoading ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center text-white/70">
+          Loading policies from the deployed registry on X Layer testnet...
+        </div>
+      ) : error ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center">
+          <Shield className="mx-auto h-12 w-12 text-rose-300" />
+          <h2 className="mt-4 text-2xl font-semibold text-white">Could not load policies</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">{error}</p>
+        </div>
+      ) : policies.length === 0 ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center">
+          <Shield className="mx-auto h-12 w-12 text-cyan-200" />
+          <h2 className="mt-4 text-2xl font-semibold text-white">No onchain policies found</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">
+            The connected wallet has not created any policies on the deployed registry yet.
+          </p>
+          <div className="mt-6 flex justify-center">
+            <Button asChild className="bg-white text-slate-950 hover:bg-slate-100">
+              <Link href="/policies/create">
+                <Plus className="mr-2 h-4 w-4" />
+                Create the first policy
+              </Link>
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className="space-y-6">
           <div className="glass-panel rounded-[2rem] p-6">
@@ -71,17 +147,17 @@ export default function PoliciesPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                   <p className="text-xs uppercase tracking-[0.24em] text-white/45">Open policies</p>
-                  <p className="mt-2 text-xl font-semibold text-white">{mockPolicies.length}</p>
+                  <p className="mt-2 text-xl font-semibold text-white">{openPolicies}</p>
                 </div>
                 <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                   <p className="text-xs uppercase tracking-[0.24em] text-white/45">Today used</p>
-                  <p className="mt-2 text-xl font-semibold text-cyan-200">152 USDC</p>
+                  <p className="mt-2 text-xl font-semibold text-cyan-200">{todayUsed} USDC</p>
                 </div>
               </div>
             </div>
           </div>
 
-          {mockPolicies.map((policy) => (
+          {policies.map((policy) => (
             <div key={policy.agentWallet} className="glass-panel rounded-[2rem] p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -98,9 +174,9 @@ export default function PoliciesPage() {
 
               <div className="mt-6 grid gap-3 sm:grid-cols-3">
                 {[
-                  { label: "Daily cap", value: `${policy.dailyCap} USDC` },
-                  { label: "Per tx", value: `${policy.maxPerTx} USDC` },
-                  { label: "Expires", value: new Date(policy.validUntil * 1000).toLocaleDateString() },
+                  { label: "Daily cap", value: `${policy.dailySpendCap} USDC` },
+                  { label: "Per tx", value: `${policy.maxAmountPerTx} USDC` },
+                  { label: "Expires", value: formatDate(policy.validUntil) },
                 ].map((item) => (
                   <div key={item.label} className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                     <p className="text-xs uppercase tracking-[0.24em] text-white/45">{item.label}</p>
@@ -113,7 +189,7 @@ export default function PoliciesPage() {
                 <div>
                   <p className="mb-2 text-xs uppercase tracking-[0.24em] text-white/45">Protocols</p>
                   <div className="flex flex-wrap gap-2">
-                    {policy.protocols.map((protocol) => (
+                    {policy.protocolLabels.map((protocol) => (
                       <Badge key={protocol} variant="outline" className="border-white/10 bg-white/5 text-white/75">
                         {protocol}
                       </Badge>
@@ -124,7 +200,7 @@ export default function PoliciesPage() {
                 <div>
                   <p className="mb-2 text-xs uppercase tracking-[0.24em] text-white/45">Tokens</p>
                   <div className="flex flex-wrap gap-2">
-                    {policy.tokens.map((token) => (
+                    {policy.tokenLabels.map((token) => (
                       <Badge key={token} variant="outline" className="border-white/10 bg-white/5 text-white/75">
                         {token}
                       </Badge>
@@ -135,10 +211,20 @@ export default function PoliciesPage() {
                 <div className="rounded-2xl border border-white/8 bg-black/20 p-4">
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-white/55">Spend progress</span>
-                    <span className="font-mono text-white">{policy.spendUsed} / {policy.dailyCap} USDC</span>
+                    <span className="font-mono text-white">
+                      {policy.currentDaySpend} / {policy.dailySpendCap} USDC
+                    </span>
                   </div>
                   <div className="mt-3 h-2 rounded-full bg-white/8">
-                    <div className="h-full w-[30%] rounded-full bg-gradient-to-r from-cyan-400 to-lime-300" />
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-lime-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          (Number(policy.currentDaySpend || 0) / Math.max(Number(policy.dailySpendCap || 1), 1)) * 100
+                        )}%`,
+                      }}
+                    />
                   </div>
                 </div>
               </div>
