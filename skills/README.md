@@ -1,0 +1,19 @@
+# Onchain OS Skills
+
+This folder contains the project-specific Onchain OS skills for Agent Delegation Registry.
+
+## Skills
+
+- `delegation-check` - policy pre-flight validation before execution
+- `delegation-manage` - natural-language policy management and lifecycle changes
+
+## Integration Rule
+
+The skill layer must always consult the registry contract before any execution tool runs.
+`PolicyGate.sol` is the onchain enforcement wrapper.
+
+## Related Docs
+
+- [Skill Integration](../docs/skill-integration.md)
+- [MCP Decision](../docs/mcp-decision.md)
+- [Contract Spec](../docs/contract-spec.md)
