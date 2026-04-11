@@ -12,6 +12,13 @@ This folder contains the project-specific Onchain OS skills for Agent Delegation
 The skill layer must always consult the registry contract before any execution tool runs.
 `PolicyGate.sol` is the onchain enforcement wrapper.
 
+## Tool Contract
+
+The canonical tool map lives in [`tool-map.md`](./tool-map.md).
+
+Use that file when updating prompts, examples, or the MCP server surface so the
+skill docs stay aligned with the live implementation.
+
 ## Related Docs
 
 - [Skill Integration](../docs/skill-integration.md)
