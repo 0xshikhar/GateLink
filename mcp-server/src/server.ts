@@ -185,9 +185,28 @@ async function writePolicy(
   });
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  const decodedPolicyEvent = receipt.logs
+    .filter((log) => log.address.toLowerCase() === getRegistryAddress().toLowerCase())
+    .map((log) => {
+      try {
+        return decodeEventLog({
+          abi,
+          data: log.data,
+          topics: log.topics,
+        });
+      } catch {
+        return null;
+      }
+    })
+    .find((event) => event && (event.eventName === eventNames.policyCreated || event.eventName === eventNames.policyUpdated)) as
+    | { eventName: string; args: { policyId?: `0x${string}` } }
+    | undefined;
+
   return stringify({
     transactionHash: hash,
     status: receipt.status,
+    policyId: decodedPolicyEvent?.args?.policyId,
+    agentWallet: input.agentWallet,
     registry: getRegistryAddress(),
     policyGate: getPolicyGateAddress(),
   });
@@ -204,9 +223,30 @@ async function writeSingleAction(method: "pausePolicy" | "revokePolicy", agentWa
   });
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  const decodedPolicyEvent = receipt.logs
+    .filter((log) => log.address.toLowerCase() === getRegistryAddress().toLowerCase())
+    .map((log) => {
+      try {
+        return decodeEventLog({
+          abi,
+          data: log.data,
+          topics: log.topics,
+        });
+      } catch {
+        return null;
+      }
+    })
+    .find((event) => event && (event.eventName === eventNames.policyPaused || event.eventName === eventNames.policyRevoked)) as
+    | { eventName: string; args: { policyId?: `0x${string}` } }
+    | undefined;
+
   return stringify({
     transactionHash: hash,
     status: receipt.status,
+    policyId: decodedPolicyEvent?.args?.policyId,
+    agentWallet,
+    registry: getRegistryAddress(),
+    policyGate: getPolicyGateAddress(),
   });
 }
 
