@@ -538,7 +538,7 @@ export default function CreatePolicyPage() {
             ) : null}
 
             {statusMessage ? (
-              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
+              <div className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 px-4 py-3 text-sm text-cyan-100">
                 {statusMessage}
               </div>
             ) : null}

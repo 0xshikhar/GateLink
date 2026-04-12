@@ -107,12 +107,13 @@ export default function PoliciesPage() {
     setActiveAction(`${method}:${agentWallet}`);
 
     try {
-      await writeContractAsync({
+      const hash = await writeContractAsync({
         address: contractAddresses.delegationRegistry as `0x${string}`,
         abi: delegationRegistryABI,
         functionName: method,
         args: [agentWallet as `0x${string}`],
       });
+      setStatusMessage(`Transaction submitted: ${hash}`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : `Failed to ${method}`);
       setActiveAction(null);
@@ -223,7 +224,7 @@ export default function PoliciesPage() {
           </div>
 
           {statusMessage ? (
-            <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
+            <div className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 px-4 py-3 text-sm text-cyan-100">
               {statusMessage}
             </div>
           ) : null}
