@@ -26,6 +26,8 @@ import {
 import { formatPolicy, stringify } from "./format";
 import { env } from "./env";
 
+const LOG_CHUNK_SIZE = BigInt(100);
+
 export const registryToolNames = [
   "policy_get",
   "policy_list",
@@ -40,6 +42,24 @@ export const registryToolNames = [
 ] as const;
 
 type PolicyRecord = Awaited<ReturnType<typeof readPolicy>>;
+
+async function getChunkedContractEvents(params: Parameters<typeof publicClient.getContractEvents>[0]) {
+  const latestBlock = await publicClient.getBlockNumber();
+  const fromBlock = typeof params.fromBlock === "bigint" ? params.fromBlock : BigInt(env.START_BLOCK);
+  const events: any[] = [];
+
+  for (let start = fromBlock; start <= latestBlock; start += LOG_CHUNK_SIZE) {
+    const end = start + LOG_CHUNK_SIZE - BigInt(1) > latestBlock ? latestBlock : start + LOG_CHUNK_SIZE - BigInt(1);
+    const chunk = await publicClient.getContractEvents({
+      ...(params as any),
+      fromBlock: start,
+      toBlock: end,
+    });
+    events.push(...chunk);
+  }
+
+  return events;
+}
 
 async function readPolicy(agentWallet: `0x${string}`) {
   try {
@@ -71,16 +91,14 @@ async function readPolicy(agentWallet: `0x${string}`) {
 }
 
 async function listPolicies(owner: `0x${string}`, limit: number) {
-  const events = await publicClient.getContractEvents({
+  const events = await getChunkedContractEvents({
     address: getRegistryAddress(),
     abi,
     eventName: eventNames.policyCreated,
     args: { owner },
-    fromBlock: BigInt(env.START_BLOCK),
-    toBlock: "latest",
   });
 
-  const agentWallets = Array.from(new Set(events.map((event) => event.args.agentWallet))).slice(0, limit);
+  const agentWallets = Array.from(new Set(events.map((event: any) => event.args.agentWallet))).slice(0, limit);
   const policies = await Promise.all(
     agentWallets.map(async (agentWallet) => {
       const policy = await readPolicy(agentWallet as `0x${string}`);
@@ -103,30 +121,25 @@ async function listPolicies(owner: `0x${string}`, limit: number) {
 }
 
 async function listAudit(agentWallet: `0x${string}` | undefined, limit: number) {
-  const fromBlock = BigInt(env.START_BLOCK);
   const [validated, blocked] = await Promise.all([
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: getRegistryAddress(),
       abi,
       eventName: eventNames.actionValidated,
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock,
-      toBlock: "latest",
     }),
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: getRegistryAddress(),
       abi,
       eventName: eventNames.actionBlocked,
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock,
-      toBlock: "latest",
     }),
   ]);
 
   const merged = [...validated, ...blocked]
     .sort((a, b) => Number(a.blockNumber - b.blockNumber) || Number(a.logIndex - b.logIndex))
     .slice(-limit)
-    .map((event) => ({
+    .map((event: any) => ({
       event: event.eventName,
       agentWallet: event.args.agentWallet,
       actionHash: event.args.actionHash,
