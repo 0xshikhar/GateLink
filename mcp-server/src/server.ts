@@ -26,6 +26,19 @@ import {
 import { formatPolicy, stringify } from "./format";
 import { env } from "./env";
 
+export const registryToolNames = [
+  "policy_get",
+  "policy_list",
+  "policy_validate",
+  "policy_create",
+  "policy_update",
+  "policy_pause",
+  "policy_revoke",
+  "audit_list",
+  "audit_get",
+  "registry_status",
+] as const;
+
 type PolicyRecord = Awaited<ReturnType<typeof readPolicy>>;
 
 async function readPolicy(agentWallet: `0x${string}`) {

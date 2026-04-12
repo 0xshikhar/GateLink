@@ -7,7 +7,9 @@
     "dev": "tsx watch src/main.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "check": "tsc -p tsconfig.json --noEmit"
+    "check": "tsc -p tsconfig.json --noEmit",
+    "smoke:testnet": "node --import tsx scripts/smoke-testnet.ts",
+    "validate:skills": "node --import tsx scripts/validate-skill-map.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
