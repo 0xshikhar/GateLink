@@ -31,13 +31,13 @@ export const xLayerTestnet = defineChain({
   },
   rpcUrls: {
     default: {
-      http: ["https://testrpc.xlayer.tech/terigon"],
+      http: [process.env.NEXT_PUBLIC_XLAYER_TESTNET_RPC_URL ?? "https://testrpc.xlayer.tech/terigon"],
     },
   },
   blockExplorers: {
     default: {
       name: "OKX Explorer",
-      url: "https://www.okx.com/web3/explorer/xlayer-test",
+      url: "https://www.oklink.com/x-layer-testnet",
     },
   },
 });
