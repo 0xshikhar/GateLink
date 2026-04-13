@@ -13,9 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { contractAddresses } from "@/lib/contracts";
+import { contractAddresses, contractABIs } from "@/lib/contracts";
 import { xLayerTestnet } from "@/lib/customChain";
-import { delegationRegistryABI } from "@/contract/abi/delegation";
 
 type PolicyPreview = {
   exists: boolean;
@@ -244,17 +243,19 @@ export default function CreatePolicyPage() {
     try {
       const hash = await writeContractAsync({
         address: contractAddresses.delegationRegistry as `0x${string}`,
-        abi: delegationRegistryABI,
+        abi: contractABIs.delegationRegistry,
         functionName: mode === "update" ? "updatePolicy" : "createPolicy",
         args: [
-          agentWallet,
-          tokens as `0x${string}`[],
-          protocols as `0x${string}`[],
-          maxAmountPerTx,
-          dailySpendCap,
-          actions,
-          validUntil,
-          formData.subDelegationAllowed,
+          {
+            agentWallet,
+            tokenAllowlist: tokens as `0x${string}`[],
+            protocolAllowlist: protocols as `0x${string}`[],
+            allowedActions: actions,
+            maxAmountPerTx,
+            dailySpendCap,
+            validUntil,
+            subDelegationAllowed: formData.subDelegationAllowed,
+          },
         ],
       });
 

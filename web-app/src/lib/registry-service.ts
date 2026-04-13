@@ -12,19 +12,22 @@ const publicClient = createPublicClient({
   transport: http(rpcUrl),
 });
 
+const LOG_CHUNK_SIZE = BigInt(100);
+
 type RawPolicy = {
   owner: Address;
   agentWallet: Address;
   tokenAllowlist: Address[];
   protocolAllowlist: Address[];
+  allowedActions: Hex[];
   maxAmountPerTx: bigint;
   dailySpendCap: bigint;
   currentDaySpend: bigint;
-  lastResetTimestamp: bigint;
-  allowedActions: Hex[];
+  lastResetDay: bigint;
   validUntil: bigint;
   subDelegationAllowed: boolean;
   active: boolean;
+  exists: boolean;
 };
 
 export type PolicySummary = {
@@ -35,11 +38,12 @@ export type PolicySummary = {
   maxAmountPerTx: string;
   dailySpendCap: string;
   currentDaySpend: string;
-  lastResetTimestamp: string;
+  lastResetDay: string;
   allowedActions: Hex[];
   validUntil: string;
   subDelegationAllowed: boolean;
   active: boolean;
+  exists: boolean;
   tokenLabels: string[];
   protocolLabels: string[];
 };
@@ -72,13 +76,47 @@ function labelForAddress(address: string) {
   return shorten(address);
 }
 
+async function getChunkedContractEvents<TEventName extends string>(params: {
+  address: Address;
+  abi: typeof contractABIs.delegationRegistry;
+  eventName: TEventName;
+  args?: Record<string, Address | undefined>;
+  fromBlock?: bigint;
+  toBlock?: bigint | "latest";
+}) {
+  const latestBlock =
+    params.toBlock === "latest"
+      ? await publicClient.getBlockNumber()
+      : typeof params.toBlock === "bigint"
+        ? params.toBlock
+        : await publicClient.getBlockNumber();
+
+  const fromBlock = params.fromBlock ?? BigInt(0);
+  const events: any[] = [];
+
+  for (let start = fromBlock; start <= latestBlock; start += LOG_CHUNK_SIZE) {
+    const end = start + LOG_CHUNK_SIZE - BigInt(1) > latestBlock ? latestBlock : start + LOG_CHUNK_SIZE - BigInt(1);
+    const chunk = await publicClient.getContractEvents({
+      address: params.address,
+      abi: params.abi,
+      eventName: params.eventName,
+      args: params.args as any,
+      fromBlock: start,
+      toBlock: end,
+    });
+    events.push(...chunk);
+  }
+
+  return events;
+}
+
 function formatPolicy(policy: RawPolicy): PolicySummary {
   return {
     ...policy,
     maxAmountPerTx: policy.maxAmountPerTx.toString(),
     dailySpendCap: policy.dailySpendCap.toString(),
     currentDaySpend: policy.currentDaySpend.toString(),
-    lastResetTimestamp: policy.lastResetTimestamp.toString(),
+    lastResetDay: policy.lastResetDay.toString(),
     validUntil: policy.validUntil.toString(),
     tokenLabels: policy.tokenAllowlist.map(labelForAddress),
     protocolLabels: policy.protocolAllowlist.map(labelForAddress),
@@ -86,97 +124,84 @@ function formatPolicy(policy: RawPolicy): PolicySummary {
 }
 
 export async function getPoliciesForOwner(owner: Address): Promise<PolicySummary[]> {
-  const count = await publicClient.readContract({
+  const createdEvents = await getChunkedContractEvents({
     address: contractAddresses.delegationRegistry as Address,
     abi: contractABIs.delegationRegistry,
-    functionName: "getPolicyCount",
-    args: [owner],
+    eventName: "PolicyCreated",
+    args: { owner },
   });
 
-  const agentWallets = await Promise.all(
-    Array.from({ length: Number(count) }, async (_, index) =>
-      publicClient.readContract({
-        address: contractAddresses.delegationRegistry as Address,
-        abi: contractABIs.delegationRegistry,
-        functionName: "getPolicyByIndex",
-        args: [owner, BigInt(index)],
-      })
-    )
+  const agentWallets = Array.from(
+    new Set(createdEvents.map((event) => (event as any).args.agentWallet as Address))
   );
 
   const policies = await Promise.all(
     agentWallets.map(async (agentWallet) => {
-      const policy = (await publicClient.readContract({
-        address: contractAddresses.delegationRegistry as Address,
-        abi: contractABIs.delegationRegistry,
-        functionName: "policies",
-        args: [agentWallet as Address],
-      })) as RawPolicy;
+      try {
+        const policy = (await publicClient.readContract({
+          address: contractAddresses.delegationRegistry as Address,
+          abi: contractABIs.delegationRegistry,
+          functionName: "getPolicy",
+          args: [agentWallet as Address],
+        })) as RawPolicy;
 
-      return formatPolicy(policy);
+        if (policy.owner.toLowerCase() !== owner.toLowerCase()) {
+          return null;
+        }
+
+        return formatPolicy(policy);
+      } catch {
+        return null;
+      }
     })
   );
 
-  return policies.filter((policy) => policy.owner !== "0x0000000000000000000000000000000000000000");
+  return policies.filter((policy): policy is PolicySummary => Boolean(policy));
 }
 
 export async function getAuditTrail(agentWallet?: Address, limit = 20): Promise<AuditEvent[]> {
-  const [created, updated, paused, resumed, revoked, validated, blocked] = await Promise.all([
-    publicClient.getContractEvents({
+  const [created, updated, paused, revoked, validated, blocked, reset] = await Promise.all([
+    getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyCreated",
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
     }),
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyUpdated",
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
     }),
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyPaused",
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
     }),
-    publicClient.getContractEvents({
-      address: contractAddresses.delegationRegistry as Address,
-      abi: contractABIs.delegationRegistry,
-      eventName: "PolicyResumed",
-      args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
-    }),
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyRevoked",
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
     }),
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "ActionValidated",
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
     }),
-    publicClient.getContractEvents({
+    getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "ActionBlocked",
       args: agentWallet ? { agentWallet } : undefined,
-      fromBlock: BigInt(0),
-      toBlock: "latest",
+    }),
+    getChunkedContractEvents({
+      address: contractAddresses.delegationRegistry as Address,
+      abi: contractABIs.delegationRegistry,
+      eventName: "DailyCapReset",
+      args: agentWallet ? { agentWallet } : undefined,
     }),
   ]);
 
@@ -197,10 +222,10 @@ export async function getAuditTrail(agentWallet?: Address, limit = 20): Promise<
     ...toEvent(created, "PolicyCreated"),
     ...toEvent(updated, "PolicyUpdated"),
     ...toEvent(paused, "PolicyPaused"),
-    ...toEvent(resumed, "PolicyResumed"),
     ...toEvent(revoked, "PolicyRevoked"),
     ...toEvent(validated, "ActionValidated"),
     ...toEvent(blocked, "ActionBlocked"),
+    ...toEvent(reset, "DailyCapReset"),
   ]
     .sort((a, b) => Number(a.blockNumber - b.blockNumber) || Number(a.logIndex - b.logIndex))
     .slice(-limit)
