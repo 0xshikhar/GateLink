@@ -20,11 +20,11 @@ export async function GET(request: Request) {
       policies,
     });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : "Failed to load policies",
-      },
-      { status: 500 }
-    );
+    return NextResponse.json({
+      count: 0,
+      owner,
+      policies: [],
+      warning: error instanceof Error ? error.message : "Policy data is temporarily unavailable",
+    });
   }
 }

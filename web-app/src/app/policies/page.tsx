@@ -8,9 +8,8 @@ import { ArrowLeft, ArrowRight, Loader2, Plus, Shield } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { contractAddresses } from "@/lib/contracts";
+import { contractAddresses, contractABIs } from "@/lib/contracts";
 import { xLayerTestnet } from "@/lib/customChain";
-import { delegationRegistryABI } from "@/contract/abi/delegation";
 
 type Policy = {
   agentWallet: string;
@@ -33,6 +32,7 @@ export default function PoliciesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
   const [activeAction, setActiveAction] = useState<string | null>(null);
@@ -48,6 +48,7 @@ export default function PoliciesPage() {
 
       setIsLoading(true);
       setError(null);
+      setWarning(null);
 
       try {
         const response = await fetch(`/api/policies?owner=${address}`, {
@@ -58,7 +59,8 @@ export default function PoliciesPage() {
           throw new Error(`Failed to load policies (${response.status})`);
         }
 
-        const data = (await response.json()) as { policies: Policy[] };
+        const data = (await response.json()) as { policies: Policy[]; warning?: string };
+        setWarning(data.warning ?? null);
         setPolicies(data.policies || []);
       } catch (fetchError) {
         if ((fetchError as Error).name !== "AbortError") {
@@ -109,7 +111,7 @@ export default function PoliciesPage() {
     try {
       const hash = await writeContractAsync({
         address: contractAddresses.delegationRegistry as `0x${string}`,
-        abi: delegationRegistryABI,
+        abi: contractABIs.delegationRegistry,
         functionName: method,
         args: [agentWallet as `0x${string}`],
       });
@@ -179,6 +181,15 @@ export default function PoliciesPage() {
       {isLoading ? (
         <div className="glass-panel rounded-[2rem] p-8 text-center text-white/70">
           Loading policies from the deployed registry...
+        </div>
+      ) : warning ? (
+        <div className="glass-panel rounded-[2rem] p-8 text-center">
+          <Shield className="mx-auto h-12 w-12 text-amber-200" />
+          <h2 className="mt-4 text-2xl font-semibold text-white">Policies are temporarily unavailable</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">{warning}</p>
+          <p className="mx-auto mt-3 max-w-xl text-sm text-slate-400">
+            The page stayed functional, but the live X Layer RPC could not be reached from this environment.
+          </p>
         </div>
       ) : error ? (
         <div className="glass-panel rounded-[2rem] p-8 text-center">

@@ -16,11 +16,10 @@ export async function GET(request: Request) {
       events,
     });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : "Failed to load audit trail",
-      },
-      { status: 500 }
-    );
+    return NextResponse.json({
+      count: 0,
+      events: [],
+      warning: error instanceof Error ? error.message : "Audit data is temporarily unavailable",
+    });
   }
 }

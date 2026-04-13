@@ -64,7 +64,7 @@ export default function AuditPage() {
     return () => controller.abort();
   }, [address, isConnected]);
 
-  const approvedCount = events.filter((event) => event.event === "ActionValidated" || event.event === "PolicyCreated" || event.event === "PolicyUpdated" || event.event === "PolicyResumed").length;
+  const approvedCount = events.filter((event) => event.event === "ActionValidated" || event.event === "PolicyCreated" || event.event === "PolicyUpdated").length;
   const blockedCount = events.filter((event) => event.event === "ActionBlocked").length;
   const remainingHeadroom = "Live onchain data";
 
@@ -114,12 +114,12 @@ export default function AuditPage() {
       };
     }
 
-    if (event.event === "PolicyResumed") {
+    if (event.event === "DailyCapReset") {
       return {
-        icon: Shield,
+        icon: Clock3,
         tone: "text-cyan-200",
-        title: "Policy resumed",
-        detail: "The policy was re-armed for execution.",
+        title: "Daily cap reset",
+        detail: event.amount ? `The day spend reset to ${event.amount}.` : "The daily spend window rolled over.",
       };
     }
 
