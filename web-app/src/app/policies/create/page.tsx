@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAccount, useChainId, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { encodeFunctionData, isAddress, parseUnits, type Hex } from "viem";
 import { ArrowLeft, CheckCircle2, Plus, Shield, Sparkles, Trash2, Wallet } from "lucide-react";
 
@@ -74,6 +74,7 @@ export default function CreatePolicyPage() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const router = useRouter();
+  const publicClient = usePublicClient();
   const { switchChain, isPending: isSwitching } = useSwitchChain();
   const { writeContractAsync, data: txHash } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
@@ -191,6 +192,22 @@ export default function CreatePolicyPage() {
     setter(next);
   };
 
+  const reportIssue = (stage: string, details: Record<string, unknown>) => {
+    console.error("[CreatePolicy]", stage, details);
+  };
+
+  const toReadableError = (value: unknown) => {
+    if (value instanceof Error) {
+      return value.message || value.name;
+    }
+
+    if (typeof value === "string") {
+      return value;
+    }
+
+    return "Unknown policy submission error";
+  };
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -212,21 +229,34 @@ export default function CreatePolicyPage() {
     const actions = normalizeList(allowedActions) as Hex[];
 
     if (!isAddress(agentWallet)) {
+      reportIssue("validation", { field: "agentWallet", value: formData.agentWallet });
       setError("Enter a valid agent wallet address.");
       return;
     }
 
     if (tokens.length === 0 || protocols.length === 0 || actions.length === 0) {
+      reportIssue("validation", {
+        field: "allowlists",
+        tokenAllowlist: tokens,
+        protocolAllowlist: protocols,
+        allowedActions: actions,
+      });
       setError("Token, protocol, and action allowlists cannot be empty.");
       return;
     }
 
     if (!tokens.every((value) => isAddress(value)) || !protocols.every((value) => isAddress(value))) {
+      reportIssue("validation", {
+        field: "allowlist-addresses",
+        tokenAllowlist: tokens,
+        protocolAllowlist: protocols,
+      });
       setError("Allowlists must contain valid contract addresses.");
       return;
     }
 
     if (!actions.every((selector) => /^0x[0-9a-fA-F]{8}$/.test(selector))) {
+      reportIssue("validation", { field: "allowedActions", value: actions });
       setError("Actions must be 4-byte selectors like 0x12345678.");
       return;
     }
@@ -236,32 +266,71 @@ export default function CreatePolicyPage() {
     const validUntil = toUnixSeconds(formData.validUntil);
 
     if (maxAmountPerTx === BigInt(0) || dailySpendCap === BigInt(0) || validUntil === 0) {
+      reportIssue("validation", {
+        field: "limits",
+        maxAmountPerTx: formData.maxAmountPerTx,
+        dailySpendCap: formData.dailySpendCap,
+        validUntil: formData.validUntil,
+      });
       setError("Set a valid max amount, daily cap, and expiry date.");
       return;
     }
 
     try {
+      if (!publicClient) {
+        reportIssue("simulation", { reason: "publicClient unavailable" });
+        setError("Wallet client is still initializing. Try again in a moment.");
+        return;
+      }
+
+      const config = {
+        agentWallet,
+        tokenAllowlist: tokens as `0x${string}`[],
+        protocolAllowlist: protocols as `0x${string}`[],
+        allowedActions: actions,
+        maxAmountPerTx,
+        dailySpendCap,
+        validUntil,
+        subDelegationAllowed: formData.subDelegationAllowed,
+      } as const;
+
+      await publicClient.simulateContract({
+        address: contractAddresses.delegationRegistry as `0x${string}`,
+        abi: contractABIs.delegationRegistry,
+        account: address,
+        functionName: mode === "update" ? "updatePolicy" : "createPolicy",
+        args: [config],
+      });
+
       const hash = await writeContractAsync({
         address: contractAddresses.delegationRegistry as `0x${string}`,
         abi: contractABIs.delegationRegistry,
         functionName: mode === "update" ? "updatePolicy" : "createPolicy",
-        args: [
-          {
-            agentWallet,
-            tokenAllowlist: tokens as `0x${string}`[],
-            protocolAllowlist: protocols as `0x${string}`[],
-            allowedActions: actions,
-            maxAmountPerTx,
-            dailySpendCap,
-            validUntil,
-            subDelegationAllowed: formData.subDelegationAllowed,
-          },
-        ],
+        args: [config],
       });
 
       setStatusMessage(`Transaction submitted: ${hash}`);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Failed to submit policy transaction");
+      const rawMessage = toReadableError(submitError);
+      const message =
+        rawMessage === "fetch failed"
+          ? "The X Layer testnet RPC could not be reached from this environment."
+          : rawMessage.includes("User rejected")
+            ? "Transaction was rejected in your wallet."
+            : rawMessage;
+
+      reportIssue("submission", {
+        error: submitError,
+        message,
+        agentWallet,
+        tokenAllowlist: tokens,
+        protocolAllowlist: protocols,
+        allowedActions: actions,
+        maxAmountPerTx: maxAmountPerTx.toString(),
+        dailySpendCap: dailySpendCap.toString(),
+        validUntil,
+      });
+      setError(message);
     }
   }
 
@@ -545,7 +614,7 @@ export default function CreatePolicyPage() {
             ) : null}
 
             <div className="flex flex-wrap gap-3">
-              <Button type="submit" className="bg-white text-slate-950 hover:bg-slate-100" disabled={isConfirming || isLoadingPolicy}>
+              <Button type="submit" className="bg-white text-slate-950 hover:bg-slate-100" disabled={isConfirming}>
                 {isConfirming ? "Waiting for confirmation..." : mode === "update" ? "Update policy" : "Create policy"}
                 <CheckCircle2 className="ml-2 h-4 w-4" />
               </Button>
