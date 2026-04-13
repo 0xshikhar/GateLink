@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "check": "tsc -p tsconfig.json --noEmit",
+    "create:policy": "node --import tsx scripts/create-policy.ts",
     "smoke:testnet": "node --import tsx scripts/smoke-testnet.ts",
     "validate:skills": "node --import tsx scripts/validate-skill-map.ts",
     "preview:validate": "node --import tsx scripts/policy-validate-preview.ts"
