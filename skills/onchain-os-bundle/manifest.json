@@ -1,0 +1,41 @@
+{
+  "name": "agent-delegation-registry-onchain-os-skills",
+  "version": "0.1.0",
+  "description": "Packageable Onchain OS skill bundle for the Agent Delegation Registry project.",
+  "sourceRoot": "../..",
+  "entrySkills": [
+    {
+      "name": "delegation-check",
+      "path": "../delegation-check/SKILL.md"
+    },
+    {
+      "name": "delegation-manage",
+      "path": "../delegation-manage/SKILL.md"
+    }
+  ],
+  "requiredMcpTools": [
+    "policy_get",
+    "policy_list",
+    "policy_validate",
+    "policy_create",
+    "policy_update",
+    "policy_pause",
+    "policy_revoke",
+    "audit_list",
+    "audit_get",
+    "registry_status"
+  ],
+  "includedDocs": [
+    "docs/skill-integration.md",
+    "docs/skill-e2e.md",
+    "docs/mcp-server.md",
+    "docs/skill-package.md",
+    "skills/tool-map.md"
+  ],
+  "runtimeNotes": [
+    "delegation-check must run before any execution skill",
+    "PolicyGate.sol is the onchain enforcement wrapper",
+    "policy_validate is read-only and safe for previews",
+    "write operations require a signing key in the MCP server"
+  ]
+}
