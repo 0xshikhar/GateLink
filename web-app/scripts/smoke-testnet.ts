@@ -5,7 +5,7 @@ import { contractABIs, contractAddresses } from "../src/lib/contracts";
 import { getAuditTrail, getPoliciesForOwner } from "../src/lib/registry-service";
 import { xLayerTestnet } from "../src/lib/customChain";
 
-const rpcUrl = xLayerTestnet.rpcUrls.default.http[0] ?? "https://testrpc.xlayer.tech/terigon";
+const rpcUrl = xLayerTestnet.rpcUrls.default.http[0] ?? "https://xlayertestrpc.okx.com/terigon";
 
 const publicClient = createPublicClient({
   chain: xLayerTestnet,

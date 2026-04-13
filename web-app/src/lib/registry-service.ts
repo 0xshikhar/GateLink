@@ -5,7 +5,7 @@ import deployment from "../deployments/xlayerTestnet.json";
 import { contractABIs, contractAddresses } from "./contracts";
 import { xLayerTestnet } from "./customChain";
 
-const rpcUrl = xLayerTestnet.rpcUrls.default.http[0] ?? "https://testrpc.xlayer.tech/terigon";
+const rpcUrl = xLayerTestnet.rpcUrls.default.http[0] ?? "https://xlayertestrpc.okx.com/terigon";
 
 const publicClient = createPublicClient({
   chain: xLayerTestnet,

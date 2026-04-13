@@ -31,7 +31,7 @@ export const xLayerTestnet = defineChain({
   },
   rpcUrls: {
     default: {
-      http: [process.env.NEXT_PUBLIC_XLAYER_TESTNET_RPC_URL ?? "https://testrpc.xlayer.tech/terigon"],
+      http: [process.env.NEXT_PUBLIC_XLAYER_TESTNET_RPC_URL ?? "https://xlayertestrpc.okx.com/terigon"],
     },
   },
   blockExplorers: {
