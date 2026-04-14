@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Clock3, Shield, Slash } from "lucide-react";
 import { useAccount } from "wagmi";
@@ -13,6 +13,8 @@ type AuditEvent = {
   event: string;
   agentWallet?: string;
   owner?: string;
+  previousGate?: string;
+  newGate?: string;
   actionHash?: string;
   reason?: string;
   amount?: string;
@@ -26,21 +28,30 @@ export default function AuditPage() {
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState<"registry" | "wallet">("registry");
+
+  const LOAD_TIMEOUT_MS = 30_000;
 
   useEffect(() => {
-    if (!isConnected || !address) {
-      setEvents([]);
-      return;
-    }
-
     const controller = new AbortController();
 
     async function loadAudit() {
       setIsLoading(true);
       setError(null);
 
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, LOAD_TIMEOUT_MS);
+
       try {
-        const response = await fetch(`/api/audit?agentWallet=${address}&limit=10`, {
+        const url =
+          scope === "wallet" && isConnected && address
+            ? `/api/audit?agentWallet=${address}&limit=10`
+            : "/api/audit?limit=10";
+
+        const response = await fetch(url, {
           signal: controller.signal,
         });
 
@@ -53,8 +64,11 @@ export default function AuditPage() {
       } catch (fetchError) {
         if ((fetchError as Error).name !== "AbortError") {
           setError(fetchError instanceof Error ? fetchError.message : "Failed to load audit trail");
+        } else if (timedOut) {
+          setError("Audit loading timed out while querying the deployed registry.");
         }
       } finally {
+        window.clearTimeout(timeoutId);
         setIsLoading(false);
       }
     }
@@ -62,11 +76,22 @@ export default function AuditPage() {
     void loadAudit();
 
     return () => controller.abort();
-  }, [address, isConnected]);
+  }, [address, isConnected, scope]);
 
+  useEffect(() => {
+    if (scope === "wallet" && (!isConnected || !address)) {
+      setScope("registry");
+    }
+  }, [address, isConnected, scope]);
+
+  const scopeLabel = useMemo(
+    () => (scope === "wallet" ? "Connected wallet activity" : "Registry activity"),
+    [scope]
+  );
+
+  const walletScopeUnavailable = scope === "wallet" && (!isConnected || !address);
   const approvedCount = events.filter((event) => event.event === "ActionValidated" || event.event === "PolicyCreated" || event.event === "PolicyUpdated").length;
   const blockedCount = events.filter((event) => event.event === "ActionBlocked").length;
-  const remainingHeadroom = "Live onchain data";
 
   const eventMeta = (event: AuditEvent) => {
     if (event.event === "ActionBlocked") {
@@ -102,6 +127,15 @@ export default function AuditPage() {
         tone: "text-emerald-200",
         title: "Policy updated",
         detail: "A delegation policy was updated onchain.",
+      };
+    }
+
+    if (event.event === "PolicyGateUpdated") {
+      return {
+        icon: Shield,
+        tone: "text-cyan-200",
+        title: "Policy gate updated",
+        detail: event.newGate ? `Registry gate updated to ${event.newGate}.` : "The registry gate configuration changed.",
       };
     }
 
@@ -151,12 +185,12 @@ export default function AuditPage() {
         </Button>
       </div>
 
-      {!isConnected ? (
+      {walletScopeUnavailable ? (
         <div className="glass-panel rounded-[2rem] p-8 text-center">
           <Shield className="mx-auto h-12 w-12 text-cyan-200" />
-          <h2 className="mt-4 text-2xl font-semibold text-white">Connect your wallet to see audit events</h2>
+          <h2 className="mt-4 text-2xl font-semibold text-white">Connect your wallet to see wallet-only events</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">
-            The audit timeline is built from onchain events emitted by the deployed registry.
+            Wallet filtering is optional, but connecting lets you switch between registry-wide and wallet-specific history.
           </p>
         </div>
       ) : isLoading ? (
@@ -172,12 +206,35 @@ export default function AuditPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
           <div className="glass-panel rounded-[2rem] p-6">
-            <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Summary</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Summary</p>
+              <div className="flex rounded-full border border-white/10 bg-white/5 p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setScope("registry")}
+                  className={`rounded-full px-3 py-1 transition ${scope === "registry" ? "bg-white text-slate-950" : "text-white/65 hover:text-white"}`}
+                >
+                  Registry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScope("wallet")}
+                  disabled={!isConnected || !address}
+                  className={`rounded-full px-3 py-1 transition ${
+                    scope === "wallet"
+                      ? "bg-white text-slate-950"
+                      : "text-white/65 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  }`}
+                >
+                  Wallet
+                </button>
+              </div>
+            </div>
             <div className="mt-4 space-y-3">
               {[
                 { label: "Approved actions", value: String(approvedCount), tone: "text-emerald-200" },
                 { label: "Blocked actions", value: String(blockedCount), tone: "text-rose-200" },
-                { label: "Remaining headroom", value: remainingHeadroom, tone: "text-cyan-200" },
+                { label: "View mode", value: scopeLabel, tone: "text-cyan-200" },
               ].map((item) => (
                 <div key={item.label} className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                   <p className="text-xs uppercase tracking-[0.24em] text-white/45">{item.label}</p>
@@ -201,15 +258,19 @@ export default function AuditPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Timeline</p>
-                <h2 className="mt-2 text-2xl font-semibold text-white">Recent policy events</h2>
+                <h2 className="mt-2 text-2xl font-semibold text-white">
+                  {scope === "wallet" ? "Recent wallet events" : "Recent registry events"}
+                </h2>
               </div>
-              <Badge className="border border-white/10 bg-white/5 text-white/75">Live onchain data</Badge>
+              <Badge className="border border-white/10 bg-white/5 text-white/75">{scopeLabel}</Badge>
             </div>
 
             <div className="mt-6 space-y-4">
               {events.length === 0 ? (
                 <div className="rounded-2xl border border-white/8 bg-black/20 p-6 text-sm text-slate-300">
-                  No events were found for the connected wallet yet.
+                  {scope === "wallet"
+                    ? "No events were found for the connected wallet yet."
+                    : "No registry events were found yet."}
                 </div>
               ) : (
                 events.map((event) => {
@@ -226,6 +287,7 @@ export default function AuditPage() {
                           <div>
                             <h3 className="text-base font-semibold text-white">{meta.title}</h3>
                             <p className="mt-1 text-sm text-slate-300">{meta.detail}</p>
+                            {event.newGate ? <p className="mt-2 font-mono text-xs text-white/55">{event.newGate}</p> : null}
                           </div>
                           <Icon className={`h-5 w-5 ${meta.tone}`} />
                         </div>

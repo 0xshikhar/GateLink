@@ -23,6 +23,8 @@ type Policy = {
   exists: boolean;
 };
 
+const LOAD_TIMEOUT_MS = 30_000;
+
 export default function PoliciesPage() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
@@ -43,12 +45,19 @@ export default function PoliciesPage() {
     () => async (controller?: AbortController) => {
       if (!isConnected || !address) {
         setPolicies([]);
+        setIsLoading(false);
         return;
       }
 
       setIsLoading(true);
       setError(null);
       setWarning(null);
+
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller?.abort();
+      }, LOAD_TIMEOUT_MS);
 
       try {
         const response = await fetch(`/api/policies?owner=${address}`, {
@@ -65,8 +74,11 @@ export default function PoliciesPage() {
       } catch (fetchError) {
         if ((fetchError as Error).name !== "AbortError") {
           setError(fetchError instanceof Error ? fetchError.message : "Failed to load policies");
+        } else if (timedOut) {
+          setError("Policy loading timed out while querying the deployed registry.");
         }
       } finally {
+        window.clearTimeout(timeoutId);
         setIsLoading(false);
       }
     },
