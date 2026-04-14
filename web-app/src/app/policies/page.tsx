@@ -214,7 +214,7 @@ export default function PoliciesPage() {
           <Shield className="mx-auto h-12 w-12 text-cyan-200" />
           <h2 className="mt-4 text-2xl font-semibold text-white">No onchain policies found</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">
-            The connected wallet has not created any policies on the deployed registry yet.
+            This view only shows policies owned by the connected wallet. If a policy was created from a different wallet, connect that wallet to see it.
           </p>
           <div className="mt-6 flex justify-center">
             <Button asChild className="bg-white text-slate-950 hover:bg-slate-100">
@@ -343,7 +343,7 @@ export default function PoliciesPage() {
                 </Button>
                 <Button asChild className="bg-white text-slate-950 hover:bg-slate-100">
                   <Link href="/policies/create">
-                    Duplicate
+                    New policy
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>

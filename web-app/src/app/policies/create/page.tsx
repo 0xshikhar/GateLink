@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useAccount, useChainId, usePublicClient, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
-import { encodeFunctionData, isAddress, parseUnits, type Hex } from "viem";
+import { encodeFunctionData, formatUnits, isAddress, parseUnits, type Hex } from "viem";
 import { ArrowLeft, CheckCircle2, Plus, Shield, Sparkles, Trash2, Wallet } from "lucide-react";
 
 import deployment from "@/deployments/xlayerTestnet.json";
@@ -17,7 +16,9 @@ import { contractAddresses, contractABIs } from "@/lib/contracts";
 import { xLayerTestnet } from "@/lib/customChain";
 
 type PolicyPreview = {
+  owner?: string;
   exists: boolean;
+  active?: boolean;
   agentWallet?: string;
   tokenAllowlist?: string[];
   protocolAllowlist?: string[];
@@ -26,6 +27,22 @@ type PolicyPreview = {
   maxAmountPerTx?: string;
   validUntil?: string;
   subDelegationAllowed?: boolean;
+};
+
+type OnchainPolicy = {
+  owner: `0x${string}`;
+  agentWallet: `0x${string}`;
+  tokenAllowlist: `0x${string}`[];
+  protocolAllowlist: `0x${string}`[];
+  allowedActions: Hex[];
+  maxAmountPerTx: bigint;
+  dailySpendCap: bigint;
+  currentDaySpend: bigint;
+  lastResetDay: bigint;
+  validUntil: bigint;
+  subDelegationAllowed: boolean;
+  active: boolean;
+  exists: boolean;
 };
 
 type FormState = {
@@ -73,7 +90,6 @@ function toUnixSeconds(value: string) {
 export default function CreatePolicyPage() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
-  const router = useRouter();
   const publicClient = usePublicClient();
   const { switchChain, isPending: isSwitching } = useSwitchChain();
   const { writeContractAsync, data: txHash } = useWriteContract();
@@ -89,16 +105,22 @@ export default function CreatePolicyPage() {
   const [tokenAllowlist, setTokenAllowlist] = useState<string[]>([deployment.mockUSDC]);
   const [protocolAllowlist, setProtocolAllowlist] = useState<string[]>([deployment.mockProtocol]);
   const [allowedActions, setAllowedActions] = useState<string[]>([defaultSelector]);
-  const [mode, setMode] = useState<"create" | "update">("create");
+  const [resolvedPolicy, setResolvedPolicy] = useState<PolicyPreview | null>(null);
+  const [submissionAction, setSubmissionAction] = useState<"create" | "update" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [error, setError] = useState<string>("");
   const [isLoadingPolicy, setIsLoadingPolicy] = useState(false);
-  const [queryAgentWallet, setQueryAgentWallet] = useState("");
 
   const isOnTestnet = chainId === xLayerTestnet.id;
+  const policyOwnerMatchesWallet =
+    Boolean(resolvedPolicy?.owner && address) &&
+    resolvedPolicy?.owner?.toLowerCase() === address?.toLowerCase();
+  const mode = !resolvedPolicy ? "create" : policyOwnerMatchesWallet ? "update" : "conflict";
   const preview = useMemo<PolicyPreview>(
     () => ({
-      exists: mode === "update",
+      exists: Boolean(resolvedPolicy),
+      active: resolvedPolicy?.active,
+      owner: resolvedPolicy?.owner,
       agentWallet: formData.agentWallet,
       tokenAllowlist,
       protocolAllowlist,
@@ -108,51 +130,105 @@ export default function CreatePolicyPage() {
       validUntil: formData.validUntil,
       subDelegationAllowed: formData.subDelegationAllowed,
     }),
-    [allowedActions, formData, mode, protocolAllowlist, tokenAllowlist]
+    [allowedActions, formData, protocolAllowlist, resolvedPolicy, tokenAllowlist]
   );
 
   useEffect(() => {
-    setQueryAgentWallet(new URLSearchParams(window.location.search).get("agentWallet") ?? "");
+    const agentWallet = new URLSearchParams(window.location.search).get("agentWallet") ?? "";
+    if (agentWallet) {
+      setFormData((current) => ({ ...current, agentWallet }));
+    }
   }, []);
 
   useEffect(() => {
     if (!isConnected || !address) {
+      setResolvedPolicy(null);
+      setIsLoadingPolicy(false);
+      return;
+    }
+
+    const agentWallet = formData.agentWallet.trim();
+    if (!agentWallet) {
+      setResolvedPolicy(null);
+      setIsLoadingPolicy(false);
+      setStatusMessage("");
+      return;
+    }
+
+    if (!isAddress(agentWallet)) {
+      setResolvedPolicy(null);
+      setIsLoadingPolicy(false);
+      setStatusMessage("");
       return;
     }
 
     let cancelled = false;
 
-    async function loadExistingPolicy() {
+    async function loadOnchainPolicy() {
       setIsLoadingPolicy(true);
       setError("");
+      setStatusMessage("");
 
       try {
-        const response = await fetch(`/api/policies?owner=${address}`);
-        if (!response.ok) {
-          throw new Error(`Failed to load existing policies (${response.status})`);
+        if (!publicClient) {
+          throw new Error("Wallet client is still initializing. Try again in a moment.");
         }
 
-        const data = (await response.json()) as { policies?: PolicyPreview[] };
-        const existing = data.policies?.find((policy) => policy.agentWallet?.toLowerCase() === queryAgentWallet?.toLowerCase());
+        const exists = (await publicClient.readContract({
+          address: contractAddresses.delegationRegistry as `0x${string}`,
+          abi: contractABIs.delegationRegistry,
+          functionName: "hasPolicy",
+          args: [agentWallet as `0x${string}`],
+        })) as boolean;
 
-        if (!cancelled && queryAgentWallet) {
-          setFormData((current) => ({
-            ...current,
-            agentWallet: queryAgentWallet,
-            dailySpendCap: existing?.dailySpendCap ? String(Number(existing.dailySpendCap) / 1_000_000) : current.dailySpendCap,
-            maxAmountPerTx: existing?.maxAmountPerTx ? String(Number(existing.maxAmountPerTx) / 1_000_000) : current.maxAmountPerTx,
-            validUntil: existing?.validUntil ? formatDateInput(existing.validUntil) : current.validUntil,
-            subDelegationAllowed: existing?.subDelegationAllowed ?? current.subDelegationAllowed,
-          }));
-          if (existing) {
-            setMode("update");
-            setTokenAllowlist(existing.tokenAllowlist?.length ? existing.tokenAllowlist : [deployment.mockUSDC]);
-            setProtocolAllowlist(existing.protocolAllowlist?.length ? existing.protocolAllowlist : [deployment.mockProtocol]);
-            setAllowedActions(existing.allowedActions?.length ? existing.allowedActions : [defaultSelector]);
-          }
+        if (cancelled) {
+          return;
         }
+
+        if (!exists) {
+          setResolvedPolicy(null);
+          return;
+        }
+
+        const policy = (await publicClient.readContract({
+          address: contractAddresses.delegationRegistry as `0x${string}`,
+          abi: contractABIs.delegationRegistry,
+          functionName: "getPolicy",
+          args: [agentWallet as `0x${string}`],
+        })) as OnchainPolicy;
+
+        const nextPolicy: PolicyPreview = {
+          exists: policy.exists,
+          active: policy.active,
+          owner: policy.owner,
+          agentWallet: policy.agentWallet,
+          tokenAllowlist: policy.tokenAllowlist,
+          protocolAllowlist: policy.protocolAllowlist,
+          allowedActions: policy.allowedActions,
+          maxAmountPerTx: formatUnits(policy.maxAmountPerTx, 6),
+          dailySpendCap: formatUnits(policy.dailySpendCap, 6),
+          validUntil: policy.validUntil.toString(),
+          subDelegationAllowed: policy.subDelegationAllowed,
+        };
+
+        if (cancelled) {
+          return;
+        }
+        setResolvedPolicy(nextPolicy);
+        setFormData((current) => ({
+          ...current,
+          agentWallet: nextPolicy.agentWallet ?? current.agentWallet,
+          dailySpendCap: nextPolicy.dailySpendCap ?? current.dailySpendCap,
+          maxAmountPerTx: nextPolicy.maxAmountPerTx ?? current.maxAmountPerTx,
+          validUntil: nextPolicy.validUntil ? formatDateInput(nextPolicy.validUntil) : current.validUntil,
+          subDelegationAllowed: nextPolicy.subDelegationAllowed ?? current.subDelegationAllowed,
+        }));
+        setTokenAllowlist(nextPolicy.tokenAllowlist?.length ? nextPolicy.tokenAllowlist : [deployment.mockUSDC]);
+        setProtocolAllowlist(nextPolicy.protocolAllowlist?.length ? nextPolicy.protocolAllowlist : [deployment.mockProtocol]);
+        setAllowedActions(nextPolicy.allowedActions?.length ? nextPolicy.allowedActions : [defaultSelector]);
       } catch (fetchError) {
         if (!cancelled) {
+          setResolvedPolicy(null);
           setError(fetchError instanceof Error ? fetchError.message : "Failed to load policy state");
         }
       } finally {
@@ -162,18 +238,18 @@ export default function CreatePolicyPage() {
       }
     }
 
-    void loadExistingPolicy();
+    void loadOnchainPolicy();
 
     return () => {
       cancelled = true;
     };
-  }, [address, isConnected, queryAgentWallet]);
+  }, [address, isConnected, formData.agentWallet, publicClient]);
 
   useEffect(() => {
     if (isSuccess) {
-      setStatusMessage(mode === "update" ? "Policy updated onchain." : "Policy created onchain.");
+      setStatusMessage(submissionAction === "update" ? "Policy updated onchain." : "Policy created onchain.");
     }
-  }, [isSuccess, mode]);
+  }, [isSuccess, submissionAction]);
 
   const addField = (setter: Dispatch<SetStateAction<string[]>>) => setter((current) => [...current, ""]);
   const removeField = (setter: Dispatch<SetStateAction<string[]>>, list: string[], index: number) => {
@@ -294,18 +370,34 @@ export default function CreatePolicyPage() {
         subDelegationAllowed: formData.subDelegationAllowed,
       } as const;
 
+      const policyExists = (await publicClient.readContract({
+        address: contractAddresses.delegationRegistry as `0x${string}`,
+        abi: contractABIs.delegationRegistry,
+        functionName: "hasPolicy",
+        args: [agentWallet as `0x${string}`],
+      })) as boolean;
+      const functionName = policyExists ? "updatePolicy" : "createPolicy";
+      if (resolvedPolicy && resolvedPolicy.owner && resolvedPolicy.owner.toLowerCase() !== address.toLowerCase()) {
+        setError(
+          `This agent wallet already has a policy owned by ${resolvedPolicy.owner}. Connect that wallet to update it, or use a different agent wallet.`
+        );
+        return;
+      }
+
+      setSubmissionAction(policyExists ? "update" : "create");
+
       await publicClient.simulateContract({
         address: contractAddresses.delegationRegistry as `0x${string}`,
         abi: contractABIs.delegationRegistry,
         account: address,
-        functionName: mode === "update" ? "updatePolicy" : "createPolicy",
+        functionName,
         args: [config],
       });
 
       const hash = await writeContractAsync({
         address: contractAddresses.delegationRegistry as `0x${string}`,
         abi: contractABIs.delegationRegistry,
-        functionName: mode === "update" ? "updatePolicy" : "createPolicy",
+        functionName,
         args: [config],
       });
 
@@ -341,7 +433,7 @@ export default function CreatePolicyPage() {
           <Shield className="mx-auto h-12 w-12 text-cyan-200" />
           <h1 className="mt-4 text-3xl font-semibold text-white">Connect your wallet first</h1>
           <p className="mt-2 text-sm text-slate-300">
-            The policy creator is scoped to the connected wallet and writes delegation settings for the Agentic Wallet you own.
+            The policy form is scoped to the connected owner wallet and the agent wallet you enter.
           </p>
           <div className="mt-6">
             <Button asChild className="bg-white text-slate-950 hover:bg-slate-100">
@@ -395,14 +487,37 @@ export default function CreatePolicyPage() {
             <div>
               <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">Policy builder</p>
               <h1 className="text-3xl font-semibold text-white">
-                {mode === "update" ? "Update delegation policy" : "Create delegation policy"}
+                {mode === "update"
+                  ? "Update delegation policy"
+                  : mode === "conflict"
+                    ? "Policy owned by another wallet"
+                    : "Create delegation policy"}
               </h1>
             </div>
           </div>
 
           {isLoadingPolicy ? (
             <div className="mt-6 rounded-2xl border border-white/8 bg-black/20 p-4 text-sm text-white/70">
-              Loading existing onchain policy state...
+              Checking onchain policy state for this agent wallet...
+            </div>
+          ) : formData.agentWallet.trim() && isAddress(formData.agentWallet.trim()) ? (
+            <div className="mt-6 rounded-2xl border border-white/8 bg-black/20 p-4 text-sm text-white/70">
+              {resolvedPolicy ? policyOwnerMatchesWallet ? (
+                <>
+                  Existing {resolvedPolicy.active ? "active" : "inactive"} policy detected for this connected owner. This form will call{" "}
+                  <span className="font-mono text-white">updatePolicy</span>.
+                </>
+              ) : (
+                <>
+                  This agent wallet already has a policy, but it belongs to{" "}
+                  <span className="font-mono text-white">{resolvedPolicy.owner}</span>. Connect that owner wallet or choose a different agent wallet.
+                </>
+              ) : (
+                <>
+                  No onchain policy exists for this agent wallet yet. This form will call{" "}
+                  <span className="font-mono text-white">createPolicy</span>.
+                </>
+              )}
             </div>
           ) : null}
 
@@ -614,8 +729,18 @@ export default function CreatePolicyPage() {
             ) : null}
 
             <div className="flex flex-wrap gap-3">
-              <Button type="submit" className="bg-white text-slate-950 hover:bg-slate-100" disabled={isConfirming}>
-                {isConfirming ? "Waiting for confirmation..." : mode === "update" ? "Update policy" : "Create policy"}
+              <Button
+                type="submit"
+                className="bg-white text-slate-950 hover:bg-slate-100"
+                disabled={isConfirming || mode === "conflict"}
+              >
+                {isConfirming
+                  ? "Waiting for confirmation..."
+                  : mode === "update"
+                    ? "Update policy"
+                    : mode === "conflict"
+                      ? "Select another wallet"
+                      : "Create policy"}
                 <CheckCircle2 className="ml-2 h-4 w-4" />
               </Button>
               <Button asChild variant="outline" className="border-white/10 bg-white/5 text-white hover:bg-white/10">
@@ -634,6 +759,10 @@ export default function CreatePolicyPage() {
                 <p className="mt-1 font-mono text-xs">{preview.agentWallet || "0x…"}</p>
               </div>
               <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
+                <p className="text-white/45">Policy owner</p>
+                <p className="mt-1 font-mono text-xs">{preview.owner || "Not loaded yet"}</p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                 <p className="text-white/45">Limits</p>
                 <p className="mt-1">
                   {preview.maxAmountPerTx} USDC / tx, {preview.dailySpendCap} USDC / day
@@ -642,6 +771,12 @@ export default function CreatePolicyPage() {
               <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                 <p className="text-white/45">Scope</p>
                 <p className="mt-1">{preview.tokenAllowlist?.length || 0} tokens, {preview.protocolAllowlist?.length || 0} protocols, {preview.allowedActions?.length || 0} actions.</p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
+                <p className="text-white/45">Contract call</p>
+                <p className="mt-1 font-mono text-xs">
+                  {mode === "update" ? "updatePolicy" : mode === "conflict" ? "blocked" : "createPolicy"}
+                </p>
               </div>
               <div className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">
                 <p className="text-white/45">Expires</p>
@@ -653,7 +788,8 @@ export default function CreatePolicyPage() {
           <div className="glass-panel rounded-[2rem] p-6">
             <p className="text-[0.65rem] uppercase tracking-[0.32em] text-white/45">What happens next</p>
             <ul className="mt-4 space-y-3 text-sm text-white/75">
-              <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">The policy is written onchain to the deployed registry.</li>
+              <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">New agent wallets use <span className="font-mono text-white">createPolicy</span>; existing wallets use <span className="font-mono text-white">updatePolicy</span>.</li>
+              <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">A policy for the same agent wallet can exist under a different owner. In that case, this wallet cannot claim it as its own.</li>
               <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">The agent checks the registry before execution.</li>
               <li className="rounded-2xl border border-white/8 bg-black/20 px-4 py-3">PolicyGate forwards only approved calls.</li>
             </ul>
