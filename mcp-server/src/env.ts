@@ -11,5 +11,5 @@ export const env = cleanEnv(process.env, {
   POLICY_GATE_ADDRESS: str({ default: "" }),
   REGISTRY_ADDRESS: str({ default: "" }),
   RPC_URL: str({ default: "https://xlayertestrpc.okx.com/terigon" }),
-  START_BLOCK: num({ default: 0 }),
+  START_BLOCK: num({ default: 27660807 }),
 });

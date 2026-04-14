@@ -14,6 +14,8 @@ import { z } from "zod";
 import { env } from "./env";
 import { delegationRegistryAbi } from "./abis";
 
+const RPC_TIMEOUT_MS = 6_000;
+
 const deploymentSchema = z.object({
   delegationRegistry: z.string().min(1),
   policyGate: z.string().min(1),
@@ -130,7 +132,10 @@ export const chain = defineChain({
 
 export const publicClient = createPublicClient({
   chain,
-  transport: http(env.RPC_URL),
+  transport: http(env.RPC_URL, {
+    retryCount: 0,
+    timeout: RPC_TIMEOUT_MS,
+  }),
 });
 
 export function getRegistryAddress(): `0x${string}` {
@@ -161,7 +166,10 @@ export function getWalletClient() {
   return createWalletClient({
     account,
     chain,
-    transport: http(env.RPC_URL),
+    transport: http(env.RPC_URL, {
+      retryCount: 0,
+      timeout: RPC_TIMEOUT_MS,
+    }),
   });
 }
 

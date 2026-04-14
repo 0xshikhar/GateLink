@@ -27,6 +27,13 @@ import { formatPolicy, stringify } from "./format";
 import { env } from "./env";
 
 const LOG_CHUNK_SIZE = BigInt(100);
+const LOG_BATCH_SIZE = 24;
+const DEFAULT_START_BLOCK = BigInt(27660807);
+
+function getScanStartBlock() {
+  const rawStartBlock = env.START_BLOCK;
+  return Number.isFinite(rawStartBlock) && rawStartBlock > 0 ? BigInt(rawStartBlock) : DEFAULT_START_BLOCK;
+}
 
 export const registryToolNames = [
   "policy_get",
@@ -43,19 +50,71 @@ export const registryToolNames = [
 
 type PolicyRecord = Awaited<ReturnType<typeof readPolicy>>;
 
-async function getChunkedContractEvents(params: Parameters<typeof publicClient.getContractEvents>[0]) {
+async function getChunkedContractEvents(
+  params: Parameters<typeof publicClient.getContractEvents>[0] & {
+    direction?: "forward" | "backward";
+    stopAfter?: number;
+  }
+) {
   const latestBlock = await publicClient.getBlockNumber();
-  const fromBlock = typeof params.fromBlock === "bigint" ? params.fromBlock : BigInt(env.START_BLOCK);
+  const fromBlock = typeof params.fromBlock === "bigint" ? params.fromBlock : getScanStartBlock();
   const events: any[] = [];
+  const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = [];
+
+  if (params.direction === "backward") {
+    for (let end = latestBlock; end >= fromBlock; end -= LOG_CHUNK_SIZE) {
+      const start = end >= fromBlock + LOG_CHUNK_SIZE - BigInt(1) ? end - LOG_CHUNK_SIZE + BigInt(1) : fromBlock;
+      ranges.push({ fromBlock: start, toBlock: end });
+
+      if (start === fromBlock) {
+        break;
+      }
+    }
+
+    for (let index = 0; index < ranges.length; index += LOG_BATCH_SIZE) {
+      const batch = ranges.slice(index, index + LOG_BATCH_SIZE);
+      const batchEvents = await Promise.all(
+        batch.map((range) =>
+          publicClient.getContractEvents({
+            ...(params as any),
+            fromBlock: range.fromBlock,
+            toBlock: range.toBlock,
+          })
+        )
+      );
+
+      for (const chunk of batchEvents) {
+        events.push(...chunk);
+      }
+
+      if (params.stopAfter && events.length >= params.stopAfter) {
+        break;
+      }
+    }
+
+    return events;
+  }
 
   for (let start = fromBlock; start <= latestBlock; start += LOG_CHUNK_SIZE) {
     const end = start + LOG_CHUNK_SIZE - BigInt(1) > latestBlock ? latestBlock : start + LOG_CHUNK_SIZE - BigInt(1);
-    const chunk = await publicClient.getContractEvents({
-      ...(params as any),
-      fromBlock: start,
-      toBlock: end,
-    });
-    events.push(...chunk);
+    ranges.push({ fromBlock: start, toBlock: end });
+  }
+
+  for (let index = 0; index < ranges.length; index += LOG_BATCH_SIZE) {
+    const batch = ranges.slice(index, index + LOG_BATCH_SIZE);
+    const batchEvents = await Promise.all(
+      batch.map((range) =>
+        publicClient.getContractEvents({
+          ...(params as any),
+          fromBlock: range.fromBlock,
+          toBlock: range.toBlock,
+        })
+      )
+    );
+
+    for (const chunk of batchEvents) {
+      events.push(...chunk);
+    }
   }
 
   return events;
@@ -96,9 +155,17 @@ async function listPolicies(owner: `0x${string}`, limit: number) {
     abi,
     eventName: eventNames.policyCreated,
     args: { owner },
+    direction: "backward",
+    stopAfter: limit,
   });
 
-  const agentWallets = Array.from(new Set(events.map((event: any) => event.args.agentWallet))).slice(0, limit);
+  const agentWallets = Array.from(
+    new Set(
+      events
+        .sort((a, b) => Number(b.blockNumber - a.blockNumber) || Number(b.logIndex - a.logIndex))
+        .map((event: any) => event.args.agentWallet)
+    )
+  ).slice(0, limit);
   const policies = await Promise.all(
     agentWallets.map(async (agentWallet) => {
       const policy = await readPolicy(agentWallet as `0x${string}`);
@@ -127,12 +194,16 @@ async function listAudit(agentWallet: `0x${string}` | undefined, limit: number) 
       abi,
       eventName: eventNames.actionValidated,
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: getRegistryAddress(),
       abi,
       eventName: eventNames.actionBlocked,
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
   ]);
 

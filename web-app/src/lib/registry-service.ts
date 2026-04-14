@@ -6,13 +6,32 @@ import { contractABIs, contractAddresses } from "./contracts";
 import { xLayerTestnet } from "./customChain";
 
 const rpcUrl = xLayerTestnet.rpcUrls.default.http[0] ?? "https://xlayertestrpc.okx.com/terigon";
+const RPC_TIMEOUT_MS = 6_000;
+const LOG_CHUNK_SIZE = BigInt(100);
+const LOG_BATCH_SIZE = 24;
+const DEFAULT_START_BLOCK = BigInt(27660807);
 
 const publicClient = createPublicClient({
   chain: xLayerTestnet,
-  transport: http(rpcUrl),
+  transport: http(rpcUrl, {
+    retryCount: 0,
+    timeout: RPC_TIMEOUT_MS,
+  }),
 });
 
-const LOG_CHUNK_SIZE = BigInt(100);
+function getScanStartBlock() {
+  const rawStartBlock = process.env.START_BLOCK;
+
+  if (!rawStartBlock) {
+    return DEFAULT_START_BLOCK;
+  }
+
+  try {
+    return BigInt(rawStartBlock);
+  } catch {
+    return DEFAULT_START_BLOCK;
+  }
+}
 
 type RawPolicy = {
   owner: Address;
@@ -52,6 +71,8 @@ export type AuditEvent = {
   event: string;
   agentWallet?: Address;
   owner?: Address;
+  previousGate?: Address;
+  newGate?: Address;
   actionHash?: Hex;
   reason?: string;
   amount?: string;
@@ -83,6 +104,8 @@ async function getChunkedContractEvents<TEventName extends string>(params: {
   args?: Record<string, Address | undefined>;
   fromBlock?: bigint;
   toBlock?: bigint | "latest";
+  direction?: "forward" | "backward";
+  stopAfter?: number;
 }) {
   const latestBlock =
     params.toBlock === "latest"
@@ -91,20 +114,70 @@ async function getChunkedContractEvents<TEventName extends string>(params: {
         ? params.toBlock
         : await publicClient.getBlockNumber();
 
-  const fromBlock = params.fromBlock ?? BigInt(0);
+  const fromBlock = params.fromBlock ?? getScanStartBlock();
   const events: any[] = [];
+  const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = [];
+
+  if (params.direction === "backward") {
+    for (let end = latestBlock; end >= fromBlock; end -= LOG_CHUNK_SIZE) {
+      const start = end >= fromBlock + LOG_CHUNK_SIZE - BigInt(1) ? end - LOG_CHUNK_SIZE + BigInt(1) : fromBlock;
+      ranges.push({ fromBlock: start, toBlock: end });
+
+      if (start === fromBlock) {
+        break;
+      }
+    }
+
+    for (let index = 0; index < ranges.length; index += LOG_BATCH_SIZE) {
+      const batch = ranges.slice(index, index + LOG_BATCH_SIZE);
+      const batchEvents = await Promise.all(
+        batch.map((range) =>
+          publicClient.getContractEvents({
+            address: params.address,
+            abi: params.abi,
+            eventName: params.eventName,
+            args: params.args as any,
+            fromBlock: range.fromBlock,
+            toBlock: range.toBlock,
+          })
+        )
+      );
+
+      for (const chunk of batchEvents) {
+        events.push(...chunk);
+      }
+
+      if (params.stopAfter && events.length >= params.stopAfter) {
+        break;
+      }
+    }
+
+    return events;
+  }
 
   for (let start = fromBlock; start <= latestBlock; start += LOG_CHUNK_SIZE) {
     const end = start + LOG_CHUNK_SIZE - BigInt(1) > latestBlock ? latestBlock : start + LOG_CHUNK_SIZE - BigInt(1);
-    const chunk = await publicClient.getContractEvents({
-      address: params.address,
-      abi: params.abi,
-      eventName: params.eventName,
-      args: params.args as any,
-      fromBlock: start,
-      toBlock: end,
-    });
-    events.push(...chunk);
+    ranges.push({ fromBlock: start, toBlock: end });
+  }
+
+  for (let index = 0; index < ranges.length; index += LOG_BATCH_SIZE) {
+    const batch = ranges.slice(index, index + LOG_BATCH_SIZE);
+    const batchEvents = await Promise.all(
+      batch.map((range) =>
+        publicClient.getContractEvents({
+          address: params.address,
+          abi: params.abi,
+          eventName: params.eventName,
+          args: params.args as any,
+          fromBlock: range.fromBlock,
+          toBlock: range.toBlock,
+        })
+      )
+    );
+
+    for (const chunk of batchEvents) {
+      events.push(...chunk);
+    }
   }
 
   return events;
@@ -129,11 +202,23 @@ export async function getPoliciesForOwner(owner: Address): Promise<PolicySummary
     abi: contractABIs.delegationRegistry,
     eventName: "PolicyCreated",
     args: { owner },
+    direction: "backward",
+    stopAfter: 40,
   });
 
-  const agentWallets = Array.from(
-    new Set(createdEvents.map((event) => (event as any).args.agentWallet as Address))
-  );
+  const seenAgentWallets = new Set<Address>();
+  const agentWallets = createdEvents
+    .sort((a, b) => Number(b.blockNumber - a.blockNumber) || Number(b.logIndex - a.logIndex))
+    .map((event: any) => event.args.agentWallet as Address)
+    .filter((agentWallet) => {
+      if (seenAgentWallets.has(agentWallet)) {
+        return false;
+      }
+
+      seenAgentWallets.add(agentWallet);
+      return true;
+    })
+    .slice(0, 20);
 
   const policies = await Promise.all(
     agentWallets.map(async (agentWallet) => {
@@ -160,48 +245,69 @@ export async function getPoliciesForOwner(owner: Address): Promise<PolicySummary
 }
 
 export async function getAuditTrail(agentWallet?: Address, limit = 20): Promise<AuditEvent[]> {
-  const [created, updated, paused, revoked, validated, blocked, reset] = await Promise.all([
+  const [gateUpdated, created, updated, paused, revoked, validated, blocked, reset] = await Promise.all([
+    getChunkedContractEvents({
+      address: contractAddresses.delegationRegistry as Address,
+      abi: contractABIs.delegationRegistry,
+      eventName: "PolicyGateUpdated",
+      direction: "backward",
+      stopAfter: limit,
+    }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyCreated",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyUpdated",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyPaused",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "PolicyRevoked",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "ActionValidated",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "ActionBlocked",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
     getChunkedContractEvents({
       address: contractAddresses.delegationRegistry as Address,
       abi: contractABIs.delegationRegistry,
       eventName: "DailyCapReset",
       args: agentWallet ? { agentWallet } : undefined,
+      direction: "backward",
+      stopAfter: limit,
     }),
   ]);
 
@@ -210,6 +316,8 @@ export async function getAuditTrail(agentWallet?: Address, limit = 20): Promise<
       event,
       agentWallet: "agentWallet" in log.args ? (log.args.agentWallet as Address | undefined) : undefined,
       owner: "owner" in log.args ? (log.args.owner as Address | undefined) : undefined,
+      previousGate: "previousGate" in log.args ? (log.args.previousGate as Address | undefined) : undefined,
+      newGate: "newGate" in log.args ? (log.args.newGate as Address | undefined) : undefined,
       actionHash: "actionHash" in log.args ? (log.args.actionHash as Hex | undefined) : undefined,
       reason: "reason" in log.args ? (log.args.reason as string | undefined) : undefined,
       amount: "amount" in log.args ? String(log.args.amount) : undefined,
@@ -219,6 +327,7 @@ export async function getAuditTrail(agentWallet?: Address, limit = 20): Promise<
     }));
 
   const events = [
+    ...toEvent(gateUpdated, "PolicyGateUpdated"),
     ...toEvent(created, "PolicyCreated"),
     ...toEvent(updated, "PolicyUpdated"),
     ...toEvent(paused, "PolicyPaused"),
@@ -229,10 +338,12 @@ export async function getAuditTrail(agentWallet?: Address, limit = 20): Promise<
   ]
     .sort((a, b) => Number(a.blockNumber - b.blockNumber) || Number(a.logIndex - b.logIndex))
     .slice(-limit)
-    .map(({ event, agentWallet, owner, actionHash, reason, amount, txHash, blockNumber }) => ({
+    .map(({ event, agentWallet, owner, previousGate, newGate, actionHash, reason, amount, txHash, blockNumber }) => ({
       event,
       agentWallet,
       owner,
+      previousGate,
+      newGate,
       actionHash,
       reason,
       amount,
