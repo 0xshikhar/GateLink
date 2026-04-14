@@ -25,8 +25,8 @@ export default function Navbar() {
             <BrandMark className="h-6 w-6" />
           </div>
           <div className="leading-tight">
-            <p className="text-[0.65rem] uppercase tracking-[0.3em] text-white/45">X Layer hackathon</p>
-            <p className="text-base font-semibold text-white">Policy Gate</p>
+            <p className="text-[0.65rem] uppercase tracking-[0.3em] text-white/45">X Layer Hackathon 2026</p>
+            <p className="text-base font-semibold text-white">GateLink</p>
           </div>
         </Link>
 
@@ -52,9 +52,6 @@ export default function Navbar() {
         </nav>
 
         <div className="flex items-center gap-3">
-          <div className="hidden rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-[0.65rem] uppercase tracking-[0.28em] text-emerald-100 sm:block">
-            X Layer native
-          </div>
           <AuthButton />
         </div>
       </div>
