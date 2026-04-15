@@ -12,6 +12,7 @@ import {
 
 import { xLayer, xLayerTestnet } from '@/lib/customChain';
 import { env } from '@/env.mjs';
+import { WalletProviderWrapper } from '@/components/WalletProviderWrapper';
 
 const projectId = env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || '9811958bd307518b364ff7178034c435';
 
@@ -20,23 +21,25 @@ const config = getDefaultConfig({
     appName: 'Policy Gate',
     projectId: projectId,
     chains: [xLayer, xLayerTestnet],
-    ssr: true, // If your dApp uses server side rendering (SSR)
+    ssr: false, // Disable SSR to prevent IndexedDB issues
 });
 
 const demoAppInfo = {
-    appName: 'Policy Gate',
+    appName: 'GateLink',
 };
 
 const queryClient = new QueryClient();
 
 export function Providers({ children }: { children: React.ReactNode }) {
     return (
-        <WagmiProvider config={config}>
-            <QueryClientProvider client={queryClient}>
-                <RainbowKitProvider appInfo={demoAppInfo}>
-                    {children}
-                </RainbowKitProvider>
-            </QueryClientProvider>
-        </WagmiProvider>
+        <WalletProviderWrapper>
+            <WagmiProvider config={config}>
+                <QueryClientProvider client={queryClient}>
+                    <RainbowKitProvider appInfo={demoAppInfo}>
+                        {children}
+                    </RainbowKitProvider>
+                </QueryClientProvider>
+            </WagmiProvider>
+        </WalletProviderWrapper>
     );
 }
